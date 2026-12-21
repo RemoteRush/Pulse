@@ -1,0 +1,72 @@
+UNINSTALL PULSE FOR WINDOWS AND LINUX
+
+Choose Quit from the tray or press Ctrl+Q in the dashboard. Closing the
+window usually leaves Pulse running. Before removing shared components,
+quit both editions and check whether other users need them.
+
+Windows 10 and 11 x64
+1. Extract the whole Windows kit. Run UninstallPulse.exe beside Pulse.exe
+   or PulseLite.exe. If you only kept the app, copy UninstallPulse.exe from
+   the separate Pulse-Uninstall.zip into the same folder first.
+2. Select App only (the default), Remove everything, or individual options.
+   Check the folder and list, choose Uninstall and confirm the final review.
+3. Read the result. Delete the uninstaller when done. You may also delete
+   the folder if it is empty. No automatic restart is performed.
+
+What the choices do
+App only removes this copy's unchanged release files and its matching login
+entry. Other copies, edited files, unrelated documents and ZIP downloads
+stay in place. App only does not request administrator access.
+
+Settings erases this Windows user's preferences and local group credentials
+for the selected edition. Copies of the same edition share one profile.
+You will need to rejoin your group after reinstalling. Revoking a shared
+key requires creating a new group on the remaining PCs.
+
+The shared temperature reader is used by both editions. Removing it may
+make some CPU or drive readings unavailable. Windows asks for administrator
+approval only when removing shared components. Wait for the reader to go
+idle after quitting Pulse. An active reader, a dependent service, a different
+Pulse login entry or an unknown installation can prevent shared removal.
+
+PawnIO is optional. Select it ONLY if no other software or user needs it,
+including programs that are currently closed. This also selects the reader
+if installed. Pulse checks for known consumers, dependencies and the verified
+PawnIO 2.2.0 installation. Windows can veto removal of an in-use device.
+If the checks pass, Pulse starts the verified vendor uninstaller. If a check
+fails, it skips the driver. A closed portable app may be impossible to detect.
+When unsure, leave PawnIO unchecked. Restart only if requested in the result.
+
+Remove everything selects all available options. A disabled item explains
+why it cannot be selected. Canceling the Windows approval or the shared
+component confirmation leaves the app and settings in place. Once removal
+begins, an unavailable component may be kept while other selections complete.
+The summary reports the result. To retry shared removal later, use the
+original trusted offline kit. See README.md for manual service removal.
+
+Linux
+Run as your normal desktop user. Place uninstall-pulse.py next to the
+portable pulse.py or pulse-lite. Open a terminal in that directory.
+    python3 -I uninstall-pulse.py
+
+For a Debian or Ubuntu installation, choose your edition
+    python3 -I uninstall-pulse.py --package pulse-monitor
+    python3 -I uninstall-pulse.py --package pulse-monitor-lite
+
+Type REMOVE to keep settings or REMOVE ALL to erase this user's settings
+and membership too. Any other answer cancels. Add --purge to require full
+removal confirmation. Add --preview to review without making changes.
+Only dpkg requires sudo for a system package. No Windows drivers are used.
+Remove the script afterward. The portable script preserves unknown files.
+Full removal also clears matching local Python caches for this interpreter.
+
+Profile locations
+Windows     %LOCALAPPDATA%\PulseLite for both native 2.1 launchers
+            %LOCALAPPDATA%\PulseMonitor for Classic 1.x
+The native launchers share their settings. A full profile removal affects
+both. Classic settings and group membership are separate.
+Linux       ~/.config/PulseMonitor        or   ~/.config/PulseLite
+On Linux, XDG_CONFIG_HOME overrides ~/.config when set.
+
+Public builds include additional documentation and notices. Review any
+remaining files before manually deleting them.

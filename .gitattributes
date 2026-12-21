@@ -1,0 +1,10 @@
+* text=auto
+*.py text eol=lf
+*.cs text eol=lf
+*.desktop text eol=lf
+*.md text eol=lf
+*.txt text eol=lf
+*.png binary
+*.ico binary
+*.exe binary
+vendor/PresentMon/LICENSE.txt -text

@@ -1,0 +1,23 @@
+Optional PawnIO 2.2.0 for Windows
+
+Pulse automatically checks for the official installer on supported CPUs
+when three readings in a row lack a CPU temperature and PawnIO is absent.
+It uses a verified local copy first. Otherwise it downloads version 2.2.0
+from the vendor's GitHub release. No sensor readings are sent to GitHub.
+The verified file is cached in %LOCALAPPDATA%\PulseLite.
+
+1. Open Help & sensors and choose Install driver if offered. Keep the
+   default restricted mode. Windows will ask for administrator approval.
+2. Follow any restart request. Install the temperature service from the
+   same page if needed. The driver remains installed until removed.
+
+If the download fails, check your connection and choose Retry download.
+For offline use, save PawnIO_setup.exe in the Drivers folder beside
+Pulse.exe, then retry. The official release is available at
+https://github.com/namazso/PawnIO.Setup/releases/tag/2.2.0
+
+Expected SHA-256 for PawnIO_setup.exe
+1f519a22e47187f70a1379a48ca604981c4fcf694f4e65b734aaa74a9fba3032
+
+If the hash differs, stop. Never bypass the verification or disable driver
+signature checks. The dashboard can run without this optional driver.

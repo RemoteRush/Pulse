@@ -1,0 +1,46 @@
+Pulse Personal Use and Contribution License 1.0
+
+Copyright (c) 2026 Pulse contributors. All rights reserved except as
+expressly granted below.
+
+1. Personal use and modification
+
+Anyone may download, read, copy, build, run, test and modify Pulse for
+personal, noncommercial use, including use across their own devices.
+This permission covers the original Pulse code, documentation, artwork
+and official binaries. It applies worldwide without charge.
+
+2. Public collaboration
+
+You may make public source forks, share source patches, run automated
+checks and submit proposed improvements to Pulse for noncommercial
+collaboration. Preserve this license and copyright notices, identify
+modified versions and make your changes to Pulse available under these
+same terms. Do not represent a fork as an official release.
+
+3. Contributions
+
+By intentionally submitting a contribution for inclusion in Pulse,
+you confirm that you have authority to do so. You retain ownership of
+your contribution and license it under these terms. You also grant the
+Pulse maintainers a worldwide, perpetual, nonexclusive, royalty-free
+right to reproduce, modify, incorporate and distribute your contribution
+as part of Pulse in source and official binary releases under these terms,
+including through hosting and build services. Acceptance is discretionary.
+
+4. Limits and third parties
+
+Commercial use, sale, distributing unofficial binaries to others and
+other uses outside these permissions require separate permission from
+the applicable rights holders. You may link to official downloads.
+These terms do not restrict rights granted by law, rights required for
+the hosting platform to operate, or rights under separate third-party
+licenses. Third-party components remain under their respective licenses,
+including any rights to modify, replace, debug and redistribute them.
+
+5. Disclaimer
+
+Pulse is provided as is, without warranties of any kind, including
+merchantability, fitness for a particular purpose or noninfringement.
+To the extent permitted by law, the authors and contributors are not
+liable for claims or damages arising from use of the software.

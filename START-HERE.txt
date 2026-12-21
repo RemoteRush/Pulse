@@ -1,0 +1,115 @@
+PULSE 2.1.5 FOR WINDOWS  /  LINUX 1.5.6
+
+Automatic PawnIO setup
+On supported CPUs with three missing temperature readings and no PawnIO
+service, Pulse checks the Windows kit and cache before downloading the
+official 2.2.0 installer from GitHub. No sensor data is sent. Pulse checks
+the SHA-256 hash. Choose Help & sensors > Install driver to proceed.
+Installation still requires Windows approval. Keep restricted mode.
+If the download fails, use Retry download in Help & sensors.
+
+Windows 10 or 11, x64
+Extract the complete Pulse-Windows.zip to a permanent local folder.
+Open Pulse.exe. This is the lightweight native Windows build.
+Pulse.exe and PulseLite.exe share the same settings and single instance.
+Use one sign-in entry. Disable Classic startup before switching versions.
+To import settings and activity from Classic, quit Pulse and run
+Pulse.exe --import-classic once before configuring a fresh native profile.
+The importer skips existing settings. Rejoin Command Center separately.
+Windows provides the .NET Framework runtime. No installer or administrator prompt is needed
+to open the dashboard. The portable app uses its own settings.
+
+For missing temperatures, open Help & sensors. See SENSORS.txt for
+automatic PawnIO download details and offline troubleshooting. The Windows package includes the on-demand temperature reader.
+Its installation requires Windows approval. It runs as System and stops
+about 15 seconds after monitoring ends. Keep FrameRate for Prepared FPS.
+
+Linux
+On Debian or Ubuntu, open a terminal in the download directory and run
+    sudo apt install ./pulse-monitor_1.5.6_all.deb
+Launch Pulse from the application menu or run pulse-monitor.
+For a portable copy, extract Pulse-Linux.tar.gz and run ./run.sh with
+system Python 3.10+, Tk, Pillow with ImageTk, psutil, cryptography, GTK 3,
+AppIndicator or Ayatana, DejaVu fonts, X11, Xext, Xinerama, XCB and XCB
+Present.
+Use a desktop that supports tray icons. An X11 session with Present support
+gives the best overlay results. Sensor availability depends on the driver.
+
+Daily use
+Select an arrow to collapse a section. A dash means no fresh reading.
+Settings controls startup at login, tray behavior, units and sample rate.
+On Windows choose Open dashboard, Start in tray or Disabled. If the tray
+icon cannot register for 20 seconds, Pulse opens the dashboard.
+Select Activity log in General to filter local events by category.
+Closing the dashboard normally keeps readings available. Click the
+Windows tray icon or choose Open from the tray menu. Quit from the tray
+menu or press Ctrl + Q in the dashboard to stop Pulse. Disable startup
+before moving the portable app. Startup and sharing are off by default.
+
+Overlay
+On Windows, the Windows kit supports Prepared FPS. Choose a game program
+before it launches if it blocks new FPS traces. Choose Off to stop.
+Keep FrameRate beside the executable. No FPS service is required. A missing
+reading shows a dash. When prepared capture stalls, Pulse tries DirectX
+for the focused game and returns to prepared readings when they resume.
+
+Use Activity log in Settings or the tray to review recent Pulse actions and
+errors. The latest 160 events stay on this PC across Pulse restarts.
+
+Leave Pulse running in the tray. A recognized game brings up the
+strip automatically. It hides when you switch away or exit the game.
+In Customize, turn Show automatically in games off or on. Use Add game
+for a missed game or Exclude app for a false match. Pick the program that
+runs the game. Only its filename is saved. Compact is 24 pixels high,
+2 pixels from the corner at 100% scaling. The strip follows the game
+unless you select a fixed display.
+
+Use Game overlay or Ctrl + Shift + F10 to hide or restore the strip.
+Turn it on outside a game to keep it visible. Windows tries Ctrl + Shift + F9
+if F10 is taken. Select Customize for FPS only, Essentials, all metrics,
+individual readings and drives, size, corner, monitor and opacity. Choose
+55%, 70% (the default), 85% or 100% for the overlay. This compact
+strip ignores mouse clicks. Prefer borderless or windowed games. Some
+exclusive fullscreen, protected and Wayland applications are incompatible.
+FPS measures the foreground app's frame submissions on Windows or supported
+X11 Present completions on Linux. It is independent of the monitor refresh
+rate. Windows uses DirectX by default. The Windows kit adds an optional
+Intel PresentMon source. Windows may require Performance Log Users access
+to count frames. Turning off FPS or the overlay stops frame capture.
+
+Game sessions
+Open Game sessions from the tray or the Game overlay settings. Turn on
+Record game sessions and focus a game. Select Whole PC, Game process or
+a top app to view its readings over time. Recording works from the tray
+with the overlay hidden. Turn recording off to stop. Pulse keeps
+up to eight sessions in memory until you quit.
+
+Command Center
+Use a trusted LAN or private VPN. On one computer, select Command Center
+and set up sharing. Choose the local private address, create a group and
+generate a one-use invitation. Privately pass the entire address and code
+to the next PC. On that PC select Join group. Keep the invite open until
+joined. Repeat for each machine. Any active member can invite another.
+Allow TCP 47821 only on trusted private networks. Never forward this port.
+Only one copy can share on the same IP. Members share a group key and can
+see each other's names, private addresses, OS and hardware metrics.
+Process information and optimizer actions stay local. Pause sharing to
+disconnect. Leaving removes local membership. To revoke a lost key,
+create a fresh group and re-invite only trusted machines.
+
+Optimizer
+Review live CPU, memory, GPU and I/O use. Select individual optional apps
+to close. Save your work first. Force-close is optional and may lose unsaved
+work. Scan for files to review temporary files aged 7+ days and old logs or
+crash reports aged 30+ days. Linux also supports old cached thumbnails.
+Review each path and app before applying. Selected files are permanently
+deleted. A changed, locked or inaccessible item can be skipped.
+
+Removal
+Quit Pulse from the tray. Open UninstallPulse.exe beside Pulse.exe.
+Choose App only to keep your settings or Remove everything to select all
+available options. Shared component removal requires Windows approval.
+Keep PawnIO if another program needs it. Linux users can run
+python3 -I uninstall-pulse.py beside the portable executable or add
+--package pulse-monitor for the Debian package. Use REMOVE ALL to
+erase preferences and local membership. See UNINSTALL.txt for details.

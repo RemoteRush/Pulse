@@ -1,0 +1,77 @@
+"""Prove bi-directional compatibility with the current Pulse network on loopback only."""
+import socket,subprocess,sys,tempfile,time
+from pathlib import Path
+import mesh
+from test_mesh import metrics,wait_for
+
+def trial(exe):
+    with tempfile.TemporaryDirectory() as directory:
+        base=Path(directory)
+        with socket.socket() as sock:
+            sock.bind(('127.0.0.1',0))
+            port=sock.getsockname()[1]
+        a=mesh.Mesh(base/'a.json',port)
+        c=mesh.Mesh(base/'c.json',port)
+        args=[str(exe),str(base/'Lite'),str(port)]
+        def start():
+            return subprocess.Popen(args,stdin=subprocess.PIPE,stdout=subprocess.PIPE,
+                                    text=True,creationflags=subprocess.CREATE_NO_WINDOW)
+        def ask(code):
+            p.stdin.write(code+'\n')
+            p.stdin.flush()
+            line=p.stdout.readline()
+            assert line,('native process exited',p.poll())
+            return line.strip()
+        def loads(node):
+            return {v['name']:v['data']['cpu']['load'] for v in node.overview() if v['status']=='Live'}
+        def finish():
+            if p.poll() is None:
+                p.stdin.write('quit\n')
+                p.stdin.flush()
+                assert p.wait(timeout=5)==0
+        p=start()
+        try:
+            a.connect("Atlas","127.0.0.1")
+            a.publish(metrics(30),5)
+            invite=ask(a.invite())
+            assert invite.startswith('127.0.0.2 ')
+            c.publish(metrics(61),5)
+            c.connect("Cove","127.0.0.3",invite)
+            wait_for(lambda:loads(a)=={'Lite':55,'Cove':61} and loads(c)=={'Lite':55,'Atlas':30})
+            assert ask('state')=='active closed'
+            saved=base/'Lite'/'command-center.bin'
+            private=saved.read_bytes()
+            assert b'127.0.0.' not in private and b'"members"' not in private and b'Atlas' not in private
+            result=ask('view')
+            assert 'Atlas=30-Live' in result and 'Cove=61-Live' in result,result
+            print('PASS simultaneous full and compact peers, invitation in both directions',flush=True)
+            a.close()
+            c.publish(metrics(85),5)
+            ask('update')
+            wait_for(lambda:loads(c).get('Lite')==78 and 'Cove=85-Live' in ask('view'))
+            print('PASS independent updates without first peer',flush=True)
+            ask('pause')
+            assert ask('state')=='paused closed'
+            finish()
+            p=start()
+            assert p.stdout.readline().strip()=='paused'
+            assert ask('state')=='paused closed'
+            ask('resume')
+            assert ask('state')=='active closed'
+            finish()
+            p=start()
+            invite=p.stdout.readline().strip()
+            assert invite.startswith('127.0.0.2 ')
+            c.publish(metrics(73),5)
+            wait_for(lambda:loads(c).get('Lite')==55 and 'Cove=73-Live' in ask('view'))
+            assert ask('state')=='active pending'
+            ask('pause')
+            assert ask('state')=='paused closed'
+            ask('leave')
+            assert not saved.exists()
+            print('PASS protected membership reload and reconnect',flush=True)
+        finally:
+            finish()
+            a.close()
+            c.close()
+if __name__=='__main__':trial(Path(sys.argv[1]))

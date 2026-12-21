@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Pulse System Monitor
+Comment=Monitor processor, graphics, memory and drives
+Icon=pulse-monitor
+Exec=pulse-monitor
+Categories=System;Monitor;
+Terminal=false
+StartupNotify=true

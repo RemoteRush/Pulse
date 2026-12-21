@@ -1,0 +1,32 @@
+/.deps/
+/.venv/
+/build/
+/dist/
+__pycache__/
+*.py[cod]
+*.spec
+*.log
+*.tmp
+*.user
+*.pdb
+*.lnk
+group.json
+preferences.json
+/*-preview.png
+/*-settings.png
+/Sensor-setup-example.png
+
+# Private profiles, developer secrets and local captures
+.env
+.env.*
+!.env.example
+*.pfx
+*.key
+*.pem
+*.etl
+*.dmp
+activity.json
+settings.ini
+command-center.bin
+.pytest_cache/
+/Publish Pulse */

@@ -1,0 +1,37 @@
+Third-party software in Pulse for Windows
+
+Third-party licenses apply independently. The Pulse personal-use terms
+do not restrict your rights under those licenses. The Windows package
+includes the license texts and upstream notices in Licenses and FrameRate.
+
+PresentMon console 2.6.1 (Intel, MIT)
+https://github.com/GameTechDev/PresentMon/releases/tag/v2.6.1
+See FrameRate/LICENSE.txt and FrameRate/THIRD_PARTY.txt.
+
+The optional temperature service contains the following unmodified
+MPL 2.0 libraries. Source for each version is available at the links
+below. Open the link and select Code, then Download ZIP.
+
+LibreHardwareMonitorLib 0.9.6
+https://github.com/LibreHardwareMonitor/LibreHardwareMonitor/tree/3d331e3370efb858411f19511373eff65a218701
+BlackSharp.Core 1.0.7
+https://github.com/Blacktempel/BlackSharp/tree/c70b735c6cec123ee8a046ac4a0bc6c606f52cf0
+DiskInfoToolkit 1.1.2, including portions of CrystalDiskInfo (MIT)
+https://github.com/Blacktempel/DiskInfoToolkit/tree/25319eae5781e75bcf141e844ceab2afe94d40ea
+RAMSPDToolkit-NDD 1.4.2
+https://github.com/Blacktempel/RAMSPDToolkit/tree/3b47b960e0830fef344624ad5e389675d5f0a1ce
+
+LibreHardwareMonitor includes PawnIO.Modules 0.2.2 (LGPL 2.1).
+The matching module source, build workflow and COPYING are included
+in Licenses/PawnIO.Modules-0.2.2-source.zip. To build the modules, see
+.github/workflows/ci.yml in that archive. For their use outside Pulse,
+consult the upstream project and driver requirements.
+https://github.com/namazso/PawnIO.Modules/tree/0.2.2
+The separate PawnIO kernel driver installer is not distributed here.
+
+HidSharp 2.6.4 (James F. Bellinger, Apache 2.0)
+https://www.nuget.org/packages/HidSharp/2.6.4
+Microsoft.Bcl and System libraries (.NET Foundation and contributors, MIT)
+https://github.com/dotnet/runtime
+See DotNet.txt and DotNetNotices.txt. Upstream notices may describe
+optional components beyond the subset included in this package.
