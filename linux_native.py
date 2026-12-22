@@ -103,9 +103,9 @@ def volumes(parts):
         yield node.name, name, mounts.get(node.name, []), folders
 
 
-def temperature(disk, folders):
+def temperature(disk, folders, *, allow_smart=True):
     value = next((v for v in map(temp_at, folders) if v is not None), None)
-    if value is not None:
+    if value is not None or not allow_smart:
         return value
     # Optional fallback for drives without a kernel hwmon sensor. Never use sudo.
     for tool in ('/usr/sbin/smartctl', '/usr/bin/smartctl'):

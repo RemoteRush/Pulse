@@ -30,3 +30,5 @@ settings.ini
 command-center.bin
 .pytest_cache/
 /Publish Pulse */
+
+/.venv-ha/

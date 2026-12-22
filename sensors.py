@@ -100,7 +100,8 @@ def extra_gpus(rows, cards):
 
 
 class Monitor:
-    def __init__(self):
+    def __init__(self, *, allow_smart=True):
+        self.allow_smart = allow_smart
         self.cpu = attempt(native.cpu_name, default='Processor')
         self.providers = list(filter(None, [attempt(Nvidia),
                                             attempt(native.Radeon) if WIN else None]))
@@ -129,7 +130,10 @@ class Monitor:
             load, read, write = rates(self.last.get(disk), perf)
             self.last[disk] = perf
             if now >= self.thermal:
-                self.temps[disk] = attempt(native.temperature, disk, info)
+                if WIN or self.allow_smart:
+                    self.temps[disk] = attempt(native.temperature, disk, info)
+                else:
+                    self.temps[disk] = attempt(native.temperature, disk, info, allow_smart=False)
             temp = self.temps.get(disk)
             if temp is None and rows:
                 temp = disk_sensor(rows, disk, model, sum(d[1] == model for d in self.disks) == 1)
