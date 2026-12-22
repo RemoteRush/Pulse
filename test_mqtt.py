@@ -1,11 +1,13 @@
 import io
 import json
+import os
 import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import patch
 
 import linux_native
+import install_mqtt_service as service
 import pulse_mqtt
 import sensors
 from pulse_mqtt import identity, payload
@@ -17,6 +19,34 @@ def fixture():
                 drives=[dict(id='sda', temp=None, load=26, read=0, write=1024,
                              volumes=[dict(label=m, used=2**30, total=2**31, percent=50)
                                       for m in ('/', '/mnt/PLEX', '/mnt/Random')])])
+
+
+class BootService(unittest.TestCase):
+    def test_unit(self):
+        text = service.unit_text('/home/test/Pulse', 1000, 'broker.local', True)
+        self.assertIn('User=1000\n', text)
+        self.assertIn('WantedBy=multi-user.target', text)
+        self.assertIn('LoadCredential=mqtt-password:', text)
+        self.assertIn('Restart=on-failure', text)
+        self.assertIn('--host broker.local --plain-lan', text)
+        self.assertNotIn('--plain-lan', service.unit_text('/opt/pulse', 1000, 'broker', False))
+        for path, uid, host in [('/opt/pulse', 0, 'server'), ('/opt/%i', 1000, 'server'),
+                                ('/opt/pulse', 1000, 'broker\nUser=root')]:
+            with self.assertRaises(ValueError):
+                service.unit_text(path, uid, host, True)
+
+    def test_credential(self):
+        with tempfile.TemporaryDirectory() as folder, patch.dict(os.environ, CREDENTIALS_DIRECTORY=folder), \
+                patch('getpass.getpass') as prompt:
+            credential = Path(folder) / 'mqtt-password'
+            with self.assertRaises(SystemExit):
+                pulse_mqtt.mqtt_password()
+            credential.write_text('  test $% pass  \n', encoding='utf-8')
+            self.assertEqual(pulse_mqtt.mqtt_password(), '  test $% pass  ')
+            credential.write_text('', encoding='utf-8')
+            with self.assertRaises(SystemExit):
+                pulse_mqtt.mqtt_password()
+            prompt.assert_not_called()
 
 
 class Discovery(unittest.TestCase):

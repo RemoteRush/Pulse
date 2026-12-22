@@ -3,6 +3,8 @@ import argparse
 import getpass
 import hashlib
 import json
+import os
+from pathlib import Path
 import re
 import signal
 import socket
@@ -68,6 +70,22 @@ def payload(sample, node, interval):
     return config, state
 
 
+def mqtt_password():
+    credentials = os.environ.get('CREDENTIALS_DIRECTORY')
+    if credentials:
+        try:
+            password = (Path(credentials) / 'mqtt-password').read_text(encoding='utf-8').rstrip('\r\n')
+        except (OSError, UnicodeError):
+            raise SystemExit('Cannot read the systemd MQTT credential.') from None
+    elif sys.stdin.isatty():
+        password = getpass.getpass('MQTT password: ')
+    else:
+        raise SystemExit('Provide the systemd MQTT credential or run in a terminal.')
+    if not password or '\n' in password or '\r' in password:
+        raise SystemExit('A single nonempty MQTT password is required.')
+    return password
+
+
 def run(args, monitor, stop):
     import paho.mqtt.client as mqtt
     prefix = 'pulse/' + args.node
@@ -83,18 +101,14 @@ def run(args, monitor, stop):
         client.tls_set_context(ssl.create_default_context(cafile=args.ca))
     else:
         print('Unencrypted MQTT. Use only on a trusted private network.', file=sys.stderr)
-    if not sys.stdin.isatty():
-        raise SystemExit('Run from an interactive terminal to enter the password.')
-    password = getpass.getpass('MQTT password: ')
-    if not password:
-        raise SystemExit('Password required.')
-    client.username_pw_set(args.username, password)
+    client.username_pw_set(args.username, mqtt_password())
 
     def connected(c, userdata, flags, reason, properties):
         if reason.is_failure:
             print('MQTT connection refused:', reason, file=sys.stderr)
-            rejected.set()
-            stop.set()
+            if reason.value in (134, 135):
+                rejected.set()
+                stop.set()
             return
         c.subscribe('homeassistant/status', qos=1)
         refresh.set()
@@ -104,6 +118,15 @@ def run(args, monitor, stop):
         if msg.topic == 'homeassistant/status' and msg.payload == b'online':
             refresh.set()
 
+    def failed(c, userdata):
+        print('MQTT connection failed. Check host, port and TLS settings. Retrying…',
+              file=sys.stderr, flush=True)
+
+    def disconnected(c, userdata, flags, reason, properties):
+        if not stop.is_set():
+            print('MQTT disconnected. Retrying…', file=sys.stderr, flush=True)
+
+    client.on_connect_fail, client.on_disconnect = failed, disconnected
     client.on_connect, client.on_message = connected, message
     client.connect_async(args.host, args.port or (1883 if args.plain_lan else 8883), 45)
     client.loop_start()
@@ -134,7 +157,7 @@ def run(args, monitor, stop):
                 info.wait_for_publish(timeout=3)
         client.disconnect()
         client.loop_stop()
-    return 1 if rejected.is_set() else 0
+    return 78 if rejected.is_set() else 0
 
 
 def main():
@@ -152,6 +175,8 @@ def main():
     args = parser.parse_args()
     if not sys.platform.startswith('linux'):
         parser.error('The headless sampler requires Linux.')
+    if args.host and args.host.lower() == 'ha_ip':
+        parser.error('Replace HA_IP with the address of your MQTT broker.')
     if not re.fullmatch('[a-z0-9][a-z0-9_-]{0,62}', args.node):
         parser.error('Use --node with a short lowercase name, digits, underscores or hyphens.')
     if not 5 <= args.interval <= 3600 or (args.port is not None and not 1 <= args.port <= 65535):

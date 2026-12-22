@@ -18,4 +18,16 @@ python3 -m venv .venv-ha
 
 Use your actual broker hostname and a unique stable node name for each PC. The default username is `pulse`. Enter the password at the terminal prompt. The default connection uses TLS on port 8883 and verifies the server certificate. Use `--ca /path/to/ca.crt` for a private CA. Only on a trusted private network, `--plain-lan` selects unencrypted MQTT on port 1883. This exposes the credentials and metrics to anyone able to observe that traffic.
 
-Pulse publishes retained device discovery at `homeassistant/device/pulse_NODE/config` and availability at `pulse/NODE/availability`. The broker retains the configuration including mount names. Readings at `pulse/NODE/state` are not retained. The default interval is 15 seconds. Home Assistant's online announcement triggers rediscovery. Ctrl+C stops the preview and marks it offline. Retained discovery remains until cleared. This preview needs an interactive terminal and does not yet start at login.
+Pulse publishes retained device discovery at `homeassistant/device/pulse_NODE/config` and availability at `pulse/NODE/availability`. The broker retains the configuration including mount names. Readings at `pulse/NODE/state` are not retained. The default interval is 15 seconds. Home Assistant's online announcement triggers rediscovery. Ctrl+C stops the preview and marks it offline. Retained discovery remains until cleared. The interactive command stops when the terminal closes.
+
+## Start at boot with systemd
+
+Stop the interactive collector with Ctrl+C first. From the same permanent checkout, run the installer as your normal user. It uses sudo for setup and starts the collector as your own UID. Use a systemd host with LoadCredential support and a project path without spaces that is accessible at boot.
+
+```sh
+.venv-ha/bin/python install_mqtt_service.py --host broker.example.org
+```
+
+Replace the example hostname with your broker. Add `--plain-lan` only for unencrypted MQTT on a trusted network. The installer uses the default MQTT user `pulse` and the same hostname-based node as the interactive defaults. It asks for the MQTT password at a hidden prompt and stores it as plaintext in a root-only file at `/etc/pulse-mqtt/mqtt-password` (0600). The service receives a copy via systemd credentials. Do not post the password or commit it. To rotate it, rerun the installer.
+
+The unit at `/etc/systemd/system/pulse-mqtt.service` starts now and at boot, without requiring a login. It retries when the broker is offline. A login rejection stops the service to prevent repeated bad logins. Inspect it with `sudo journalctl -u pulse-mqtt -n 20 --no-pager`. After updating trusted code in this checkout, run `sudo systemctl restart pulse-mqtt`. Stop and disable startup with `sudo systemctl disable --now pulse-mqtt`. This leaves the unit file, password and retained discovery in place.
