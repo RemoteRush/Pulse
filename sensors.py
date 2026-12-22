@@ -12,9 +12,9 @@ else:
     import linux_native as native
 
 
-def attempt(fn, *args, default=None):
+def attempt(fn, *args, default=None, **kwargs):
     try:
-        return fn(*args)
+        return fn(*args, **kwargs)
     except Exception as e:
         logging.debug('%s: %s', fn, e)
         return default

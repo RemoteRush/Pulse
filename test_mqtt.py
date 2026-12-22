@@ -1,8 +1,13 @@
+import io
 import json
+import tempfile
 import unittest
+from pathlib import Path
 from unittest.mock import patch
 
 import linux_native
+import pulse_mqtt
+import sensors
 from pulse_mqtt import identity, payload
 
 
@@ -15,6 +20,29 @@ def fixture():
 
 
 class Discovery(unittest.TestCase):
+    def test_preview_samples_disks_without_smart(self):
+        with tempfile.TemporaryDirectory() as folder:
+            hwmon = Path(folder)
+            (hwmon / 'temp1_input').write_text('43850')
+            disks = [('nvme0n1', 'SSD', [], [hwmon]), ('sda', 'HDD', [], [])]
+            output = io.StringIO()
+            with (patch('sys.platform', 'linux'),
+                  patch('sys.argv', ['pulse_mqtt.py', '--preview', '--node', 'test']),
+                  patch('sys.stdout', output), patch('signal.signal'),
+                  patch('threading.Event.wait', return_value=False),
+                  patch.object(sensors, 'WIN', False),
+                  patch.object(sensors, 'native', linux_native),
+                  patch.object(sensors, 'Nvidia', return_value=None),
+                  patch.object(sensors.psutil, 'disk_partitions', return_value=[]),
+                  patch.object(linux_native, 'volumes', return_value=disks),
+                  patch.object(linux_native, 'temperature', wraps=linux_native.temperature) as temp,
+                  patch('linux_native.subprocess.run') as run):
+                self.assertEqual(pulse_mqtt.main(), 0)
+                temp.assert_any_call('sda', [], allow_smart=False)
+                run.assert_not_called()
+            self.assertIn('nvme0n1 temperature 43.85', output.getvalue())
+            self.assertIn('sda temperature —', output.getvalue())
+
     def test_metrics(self):
         cfg, values = payload(fixture(), 'test-server', 15)
         self.assertEqual(cfg['state_topic'], 'pulse/test-server/state')
