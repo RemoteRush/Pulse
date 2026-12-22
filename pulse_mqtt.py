@@ -52,7 +52,8 @@ def payload(sample, node, interval):
             add(key + '_' + op, name + ' ' + op, disk[op], 'B/s', 'data_rate')
         for volume in disk['volumes']:
             mount = volume['label']
-            if mount in mounts:
+            # Timeshift re-mounts its backup volume under a different PID each run.
+            if mount in mounts or mount.startswith(('/run/timeshift/', '/var/run/timeshift/')):
                 continue
             mounts.add(mount)
             key = 'mount_' + identity(mount)

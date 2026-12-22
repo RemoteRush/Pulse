@@ -59,6 +59,16 @@ class Discovery(unittest.TestCase):
         self.assertEqual(names['/ total'], 2)
         self.assertNotIn('password', json.dumps(cfg))
 
+    def test_timeshift_does_not_change_discovery(self):
+        data = fixture()
+        expected = payload(data, 'host', 15)
+        volumes = data['drives'][0]['volumes']
+        for path in ('/run/timeshift/123/backup', '/var/run/timeshift/456/backup'):
+            volumes.append(dict(volumes[-1], label=path))
+        self.assertEqual(payload(data, 'host', 15), expected)
+        volumes.append(dict(volumes[-1], label='/mnt/timeshift'))
+        self.assertIn('mount_' + identity('/mnt/timeshift') + '_usage', payload(data, 'host', 15)[1])
+
     def test_ids(self):
         self.assertNotEqual(identity('/mnt/A'), identity('/mnt/a'))
         self.assertNotEqual(identity('/mnt/A B'), identity('/mnt/A-B'))
