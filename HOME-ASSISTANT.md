@@ -8,6 +8,15 @@ From the source folder with Python 3.10+ and psutil available, run `python3 -B p
 
 ## Interactive MQTT test
 
+The Linux dashboard and MQTT sensor labels use the same GPU model. Pulse checks
+AMD's local libdrm device and revision table, firmware names and the local PCI
+database. If a model cannot be resolved, the fallback can be a GPU family or
+PCI identifier. NVIDIA names come from NVML. Renaming a GPU leaves the MQTT
+unique IDs unchanged for the same Linux device ID.
+
+After updating the checkout, restart `pulse-mqtt` and quit and reopen the
+desktop app to refresh both displays. Use `--preview` first to confirm the model.
+
 Use a separate virtual environment. The base dashboard does not require the MQTT client.
 
 ```sh

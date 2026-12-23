@@ -1,5 +1,6 @@
 """Read-only Linux monitoring for Home Assistant MQTT discovery."""
 import argparse
+from collections import Counter
 import getpass
 import hashlib
 import json
@@ -40,8 +41,13 @@ def payload(sample, node, interval):
     temperature('cpu', 'CPU', sample['cpu'])
     add('ram_load', 'RAM usage', sample['ram']['load'])
     add('ram_used', 'RAM used', sample['ram']['used'] / 2**30, 'GiB', 'data_size')
+    models = Counter(gpu.get('name') for gpu in sample['gpus'])
     for gpu in sample['gpus']:
-        key, name = 'gpu_' + identity(gpu['id']), 'GPU ' + gpu['id']
+        # Keep the discovery key and unique_id independent of the display name.
+        key = 'gpu_' + identity(gpu['id'])
+        name = gpu.get('name') or 'GPU'
+        if models[gpu.get('name')] > 1:
+            name += ' (' + gpu['id'] + ')'
         add(key + '_load', name + ' usage', gpu['load'])
         temperature(key, name, gpu)
     mounts = set()

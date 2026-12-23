@@ -15,7 +15,7 @@ from pulse_mqtt import identity, payload
 
 def fixture():
     return dict(cpu=dict(temp=60.625, load=44.7), ram=dict(load=53.1, used=17 * 2**30),
-                gpus=[dict(id='card1', temp=57, load=97)],
+                gpus=[dict(id='card1', name='AMD Radeon RX 6750 XT', temp=57, load=97)],
                 drives=[dict(id='sda', temp=None, load=26, read=0, write=1024,
                              volumes=[dict(label=m, used=2**30, total=2**31, percent=50)
                                       for m in ('/', '/mnt/PLEX', '/mnt/Random')])])
@@ -81,13 +81,52 @@ class Discovery(unittest.TestCase):
         names = {c['name']: values[k] for k, c in cfg['components'].items()}
         self.assertEqual(names['RAM used'], 17)
         self.assertEqual(names['CPU temperature'], 60.625)
-        self.assertEqual(names['GPU card1 usage'], 97)
+        self.assertEqual(names['AMD Radeon RX 6750 XT usage'], 97)
+        self.assertEqual(names['AMD Radeon RX 6750 XT temperature'], 57)
         self.assertEqual(names['sda read'], 0)
         self.assertIsNone(names['sda temperature'])
         self.assertEqual(names['/mnt/PLEX usage'], 50)
         self.assertEqual(names['/mnt/Random used'], 1)
         self.assertEqual(names['/ total'], 2)
         self.assertNotIn('password', json.dumps(cfg))
+
+    def test_gpu_labels_preserve_entity_ids(self):
+        data = fixture()
+        key = 'gpu_' + identity('card1') + '_load'
+        cfg, state = payload(data, 'host', 15)
+        self.assertEqual(cfg['components'][key]['unique_id'], 'pulse_host_' + key)
+        data['gpus'].append(dict(data['gpus'][0], id='card2', load=5))
+        cfg, values = payload(data, 'host', 15)
+        labels = {entity['name']: values[k] for k, entity in cfg['components'].items()}
+        self.assertEqual(labels['AMD Radeon RX 6750 XT (card1) usage'], state[key])
+        self.assertEqual(labels['AMD Radeon RX 6750 XT (card2) usage'], 5)
+
+    def test_linux_gpu_names(self):
+        linux_native.gpu_model.cache_clear()
+        self.addCleanup(linux_native.gpu_model.cache_clear)
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            device = root / 'class/drm/card1/device'
+            device.mkdir(parents=True)
+            for attr, value in dict(vendor='0x1002', device='0x73df', revision='0xc0',
+                                    gpu_busy_percent='37').items():
+                (device / attr).write_text(value)
+            amd, pci = root / 'amdgpu.ids', root / 'pci.ids'
+            amd.write_text('# database\n1.0.0\n73DF, C1, AMD Radeon RX 6700 XT\n'
+                           '73DF, C0, AMD Radeon RX 6750 XT\n1234, 0, Radeon Test\n')
+            pci.write_text('1002  AMD\n\t1234  Other\n8086  Intel\n\t1234  Intel Test GPU\n')
+            with patch.object(linux_native, 'SYS', root), patch.object(linux_native, 'AMD_IDS', (amd,)), \
+                    patch.object(linux_native, 'PCI_IDS', (pci,)):
+                self.assertEqual(list(linux_native.gpus()), [('card1', 'AMD Radeon RX 6750 XT', 37, None)])
+                model = linux_native.gpu_model
+                self.assertEqual(model('1002', '73df', 'c1', ''), 'AMD Radeon RX 6700 XT')
+                self.assertEqual(model('1002', '1234', '00', ''), 'Radeon Test')
+                self.assertEqual(model('8086', '1234', '00', ''), 'Intel Test GPU')
+                self.assertEqual(model('1002', '73df', 'ff', ''), '')
+                self.assertEqual(model('1002', '73df', '', 'Firmware Model'), 'Firmware Model')
+                amd.unlink()
+                model.cache_clear()
+                self.assertEqual(model('1002', '73df', 'c0', ''), 'AMD Radeon RX 6750 XT')
 
     def test_timeshift_does_not_change_discovery(self):
         data = fixture()
