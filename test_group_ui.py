@@ -84,7 +84,7 @@ class NetworkUI(unittest.TestCase):
                 self.assertFalse(pulse.preferences()['center'])
                 self.assertTrue(app.mesh.active)
                 click('center')
-                def collect(cancel, results):
+                def collect(cancel, results, sizes):
                     row = linux_docker.Container('a'*64,'cache','running','Up','redis:7')
                     results.put(([row], 'Sample', False))
                 with patch('group_ui.os') as system, patch.object(pulse,'WIN',False), \
