@@ -16,6 +16,7 @@ namespace PulseLite {
         public Member peer;
         public Member[] members;
         public Snapshot data;
+        public DockerReport docker;
         public int interval;
         public bool paused;
     }
@@ -28,7 +29,7 @@ namespace PulseLite {
         public Member local;
         public string key;
         public Member[] members;
-        public bool enabled;
+        public bool enabled,shareDocker;
     }
     internal static class Wire {
         internal const int Max=131072;

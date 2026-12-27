@@ -148,6 +148,28 @@ def speed(n):
 
 
 class Dashboard:
+    alerts = ()
+    expanded_alerts = False
+
+    def alert_height(self):
+        if not self.alerts:
+            return 0
+        return 48 + 25*(len(self.alerts) if self.expanded_alerts else 1)
+
+    def draw_alerts(self,y):
+        if not self.alerts:
+            return
+        self.rect(18,y,self.w-18,y+self.alert_height()-10,'#392326',10)
+        title = f'Docker alerts ({len(self.alerts)})'
+        if len(self.alerts)>1:
+            title += '    ‹ Collapse' if self.expanded_alerts else '    › Show all'
+            self.target('expand_alerts',22,y,self.w-150,y+30)
+        self.text(32,y+17,title,14,'#ff938d',1)
+        self.text(self.w-33,y+17,'Dismiss all',13,INK,1,'rm')
+        self.target('dismiss_alerts',self.w-145,y,self.w-22,y+30)
+        for i,text in enumerate(self.alerts if self.expanded_alerts else self.alerts[:1]):
+            self.text(32,y+43+25*i,text,14,INK,limit=self.w-64)
+
     def __init__(self, width, scale, config, history, hover=None, focus=None):
         self.w, self.s, self.cfg, self.hist = width, scale, config, history
         self.hover, self.focus = hover, focus
@@ -310,7 +332,10 @@ class Dashboard:
                 ('center',start+92,157,'Command Center',center)]:
             if on or self.hover==key:
                 self.rect(x,22,x+width,54,'#273747' if on else '#1f2937',8)
-            self.text(x+width/2,37,title,14,MINT if on else SUB,1,'mm')
+            if key=='center' and self.alerts:
+                self.text(x+width/2,37,f'{title} ({len(self.alerts)})',13,GOLD,1,'mm',limit=width-5)
+            else:
+                self.text(x+width/2,37,title,14,MINT if on else SUB,1,'mm')
             self.target(key,x,22,x+width,54)
         end = start+376
         if not center or not status:
@@ -400,7 +425,7 @@ class Dashboard:
         w = self.w
         total = len(peers)
         online = sum(p['status']!='Offline' for p in peers)
-        start = 157
+        start = 157+self.alert_height()
         height = start+160*total+54+(122 if not active else 0)
         self.im = Image.new('RGB',(self.q(w),self.q(height)),BG)
         self.d = ImageDraw.Draw(self.im)
@@ -419,6 +444,7 @@ class Dashboard:
         else:
             self.bar_button('join',w-281,90,114,'Join group')
             self.bar_button('create',w-157,90,138,'Create group',True)
+        self.draw_alerts(157)
         for i,peer in enumerate(peers):
             self.group_card(start+i*160,peer)
         y=start+160*total
@@ -451,7 +477,8 @@ class Dashboard:
                    104, 77+55*len(drives) if drives else 90]
         heights = [48 if key in self.cfg['closed'] else h for key,h in zip(ICONS,heights)]
         setup = not remote and getattr(self,'setup_alert',False)
-        self.im = Image.new('RGB',(self.q(w),self.q(159+sum(heights)+(50 if remote or setup else 0))),BG)
+        alert_height = self.alert_height() if remote else 0
+        self.im = Image.new('RGB',(self.q(w),self.q(159+sum(heights)+(50 if remote or setup else 0)+alert_height)),BG)
         self.d = ImageDraw.Draw(self.im)
         status = remote['status'] if remote else 'Paused' if paused else 'Waiting' if stale else 'Live'
         self.navigation(bool(remote),status)
@@ -469,6 +496,8 @@ class Dashboard:
             self.text(149,91,remote['name'],18,INK,1,limit=w-382)
             self.text(w-23,92,'Last known readings' if status=='Offline' else remote['host'],13,SUB,0,'rm')
             y += 50
+            self.draw_alerts(y)
+            y += alert_height
         for i,h in enumerate(heights):
             self.header(i,y,h,[None,len(data['gpus']),None,len(data['drives'])][i])
             if h>48:
@@ -522,7 +551,15 @@ class Dashboard:
                 self.rect(447,y-3,543,y+23,'#233441' if hover else PANEL,7,LINE)
                 self.text(495,y+9,'Game sessions',12,INK if hover else SUB,1,'mm')
                 self.target('sessions',447,y-3,543,y+23)
+                if os.name != 'nt':
+                    hover = self.hover=='docker'
+                    self.rect(551,y-3,622,y+23,'#233441' if hover else PANEL,7,LINE)
+                    self.text(586,y+9,'Docker',12,INK if hover else SUB,1,'mm')
+                    self.target('docker',551,y-3,622,y+23)
         stamp = time.strftime('%H:%M:%S',time.localtime(data['time']))
-        self.text(w-21,y+9,'Received '+stamp if remote else f'Updated {stamp}   ·   {self.cfg["interval"]} s interval',12,DIM,0,'rm')
+        label = 'Received '+stamp if remote else f'Updated {stamp}   ·   {self.cfg["interval"]} s interval'
+        if not remote and os.name != 'nt' and w<855:
+            label = 'Updated '+stamp if w>=775 else stamp if w>=715 else ''
+        self.text(w-21,y+9,label,12,DIM,0,'rm')
         return self.im
 

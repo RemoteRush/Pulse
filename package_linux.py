@@ -7,10 +7,14 @@ from dashboard import icon,MINT
 from desktop import VERSION
 
 DIST=Path('dist')
+DEPENDENCIES = (b'Depends: python3 (>= 3.10), python3-tk, python3-psutil, python3-cryptography, '
+                b'python3-pil.imagetk, fonts-dejavu-core, libgtk-3-0 | libgtk-3-0t64, '
+                b'libayatana-appindicator3-1 | libappindicator3-1, libx11-6, libxext6, '
+                b'libxcb1, libxcb-present0, libxinerama1')
 runtime=['pulse.py','sensors.py','dashboard.py','linux_native.py','mesh.py','group_ui.py','profile_store.py',
          'desktop.py','linux_tray.py','optimizer.py','optimizer_view.py','processes.py','cleanup.py',
          'sensor_setup.py','setup_guide.py','games.py','overlay.py','linux_overlay.py','fps.py','linux_fps.py',
-         'session_history.py','session_view.py','activity.py']
+         'session_history.py','session_view.py','activity.py','linux_docker.py']
 source=runtime+['win_native.py','win_payload.py','win_fps.py','presentmon_service.py','test_desktop.py','test_optimizer.py','test_mesh.py','test_group_ui.py',
         'requirements.txt','test_pulse.py','test_features.py','test_fps.py','README.md','START-HERE.txt',
         'package_linux.py','pulse-monitor.desktop']
@@ -64,17 +68,17 @@ def build(out=DIST):
         ('./usr/bin/pulse-monitor',launcher,0o755),
         ('./usr/share/doc/pulse-monitor/START-HERE.txt',file('START-HERE.txt'),0o644),
         ('./usr/share/doc/pulse-monitor/README.md',file('README.md'),0o644)])
-    control=b"""Package: pulse-monitor
-Version: @VERSION@
+    control=f"""Package: pulse-monitor
+Version: {VERSION}
 Section: utils
 Priority: optional
 Architecture: all
 Maintainer: Pulse Monitor <local@localhost>
-Depends: python3 (>= 3.10), python3-tk, python3-psutil, python3-cryptography, python3-pil.imagetk, fonts-dejavu-core, libgtk-3-0 | libgtk-3-0t64, libayatana-appindicator3-1 | libappindicator3-1, libx11-6, libxext6, libxcb1, libxcb-present0, libxinerama1
+{DEPENDENCIES.decode()}
 Description: Lightweight desktop system monitor
  Shows CPU, GPU, memory and storage readings with expandable sections.
  Includes a game overlay, help, process viewer and optional reviewed cleanup.
-""".replace(b'@VERSION@',VERSION.encode())
+""".encode()
     (out/f'pulse-monitor_{VERSION}_all.deb').write_bytes(b'!<arch>\n'+member('debian-binary',b'2.0\n')+
         member('control.tar.gz',tar([('./control',control,0o644)]))+member('data.tar.gz',tar(contents)))
 

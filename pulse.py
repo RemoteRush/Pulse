@@ -140,6 +140,9 @@ class Pulse:
         self.overlay = GameOverlay(self)
         self.game_history = Recorder()
         self.session_window = None
+        self.docker_window = None
+        self.docker_feed = None
+        self.expanded_alerts = False
         if WIN:
             from win_native import service_installed
             self.on_demand = service_installed()
@@ -239,6 +242,8 @@ class Pulse:
             self.close()
 
     def hide(self):
+        if self.docker_window:
+            self.docker_window.destroy()
         if self.session_window and self.session_window.winfo_exists():
             self.session_window.destroy()
         if self.optimizer and self.optimizer.winfo_exists():
@@ -290,6 +295,8 @@ class Pulse:
                 self.open_optimizer()
             elif action=='sessions':
                 self.open_sessions()
+            elif action=='docker' and not WIN:
+                self.open_docker()
             elif action=='activity':
                 self.guide('Activity')
             elif action=='setup':
@@ -475,6 +482,8 @@ class Pulse:
             self.event('fps_live',live,'FPS',f'{live} • first reading {self.overlay.fps:.1f} FPS.'
                        if live else 'Frame readings stopped.' if self.event_state.get('fps_live') else '')
         connected = bool(self.mesh.active)
+        if not WIN and (self.docker_feed or self.mesh.docker_enabled):
+            self.docker_monitor().tick(self)
         self.event('sharing',connected,'Command Center',
                    'Local sharing started.' if connected else 'Local sharing stopped.'
                    if self.event_state.get('sharing') else '')
@@ -504,6 +513,8 @@ class Pulse:
             return
         width = cv.winfo_width()/self.scale
         scene = Dashboard(width,self.scale,self.cfg,self.history,self.hover,self.focus)
+        scene.alerts = self.mesh.docker_alerts()
+        scene.expanded_alerts = self.expanded_alerts
         if self.cfg['center']:
             peers = self.overview()
             peer = next((p for p in peers if p['id']==self.remote),None)
@@ -584,7 +595,12 @@ class Pulse:
     def action(self,key):
         if not key or not self.data:
             return
-        if key in ('local','center','back','pc:local','sharing'):
+        if key=='dismiss_alerts':
+            self.mesh.docker_alerts(dismiss=True)
+            self.expanded_alerts = False
+        elif key=='expand_alerts':
+            self.expanded_alerts = not self.expanded_alerts
+        elif key in ('local','center','back','pc:local','sharing'):
             self.cfg['center'] = key in ('center','back','sharing')
             self.offset = self.group_offset if self.remote and self.cfg['center'] else 0
             self.remote = self.hover = self.focus = None
@@ -616,6 +632,10 @@ class Pulse:
             self.mesh.publish(self.data,self.cfg['interval'],self.paused)
             self.worker.paused = self.paused
             self.worker.wake.set()
+            if self.paused and self.docker_feed:
+                self.docker_feed.stop()
+            if self.docker_window:
+                self.docker_window.set_paused(self.paused)
         elif key=='settings':
             self.dialog(True)
         elif key=='overlay' and not self.remote:
@@ -625,6 +645,9 @@ class Pulse:
             self.guide('Overlay')
         elif key=='sessions' and not self.remote:
             self.open_sessions()
+            return
+        elif key=='docker' and not WIN and not self.remote:
+            self.open_docker()
             return
         elif key=='setup' and not self.remote:
             self.guide()
@@ -637,6 +660,22 @@ class Pulse:
         else:
             self.guide()
         self.draw()
+
+    def docker_monitor(self):
+        if self.docker_feed is None:
+            from linux_docker import DockerFeed
+            self.docker_feed = DockerFeed()
+        return self.docker_feed
+
+    def open_docker(self):
+        if self.docker_window:
+            self.docker_window.deiconify()
+            self.docker_window.lift()
+            self.docker_window.focus_set()
+            return
+        from linux_docker import DockerWindow
+        self.docker_window = DockerWindow(self)
+        self.docker_monitor().tick(self, refresh=True)
 
     def open_sessions(self):
         if self.session_window and self.session_window.winfo_exists():
@@ -666,6 +705,10 @@ class Pulse:
         if self.exiting:
             return
         self.exiting=True
+        if self.docker_feed:
+            self.docker_feed.stop()
+        if self.docker_window:
+            self.docker_window.destroy()
         self.game_history.close()
         self.overlay.stop_prepared()
         self.log('Pulse','Quit.')

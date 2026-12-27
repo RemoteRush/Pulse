@@ -95,6 +95,27 @@ def checked_list(items, maximum):
     return items
 
 
+def docker_states(report):
+    """Keep only the fields needed to detect transitions from a direct peer."""
+    if not isinstance(report,dict) or report.get('Available') is not True:
+        return None
+    age, rows = report.get('Age',0), report.get('Rows')
+    if type(age) is not int or not 0<=age<20 or not isinstance(rows,list) or len(rows)>80:
+        return None
+    states = {}
+    for row in rows:
+        if not isinstance(row,dict):
+            return None
+        for key,limit in (('Id',12),('Name',96),('State',20),('Status',96)):
+            value = row.get(key)
+            if not isinstance(value,str) or not value or len(value)>limit or not value.isprintable():
+                return None
+        if row['Id'] in states:
+            return None
+        states[row['Id']] = (row['Name'],row['State'],row['State']=='running' and '(unhealthy)' in row['Status'])
+    return states
+
+
 def snapshot(data):
     """Whitelist the metrics schema on both ends. Rebuild IDs for local use."""
     def device(d, key):
@@ -222,6 +243,9 @@ class Mesh:
         self.state = None
         self.sock = self.invitation = None
         self.current = None
+        self.docker = None
+        self.alerts = deque(maxlen=50)
+        self.docker_baselines = {}
         self.events = {}
         self.retired = {}
         self.error = ''
@@ -242,6 +266,8 @@ class Mesh:
             if any(key!=p['id'] for key,p in others.items()):
                 raise ValueError
             validated = dict(me,key=state['key'],peers=peers,enabled=state['enabled'])
+            if 'share_docker' in state:
+                validated['share_docker'] = state['share_docker'] is True
             if migrate:
                 self._commit(validated)
             else:
@@ -358,6 +384,9 @@ class Mesh:
             self.invitation = None
 
     def _stop(self):
+        self.docker = None
+        self.docker_baselines.clear()
+        self.alerts.clear()
         self.invitation = None
         sock,self.sock = self.sock,None
         # Pause and Leave also interrupt exchanges that already passed accept().
@@ -405,10 +434,72 @@ class Mesh:
             peers.pop(uid,None)
             self._commit(dict(self.state,peers=peers))
             self.events.pop(uid,None)
+            self.docker_baselines.pop(uid,None)
 
     def publish(self,data,interval,paused=False):
         with self.lock:
             self.current = (data,interval,paused,time.monotonic())
+            if paused:
+                self.docker = None
+                if self.state:
+                    self.docker_baselines.pop(self.state['id'],None)
+
+    def share_docker(self, enabled):
+        with self.lock:
+            self._commit(dict(self.state, share_docker=enabled is True))
+            self.docker = None
+            self.docker_baselines.pop(self.state['id'],None)
+
+    def docker_alerts(self, dismiss=False):
+        with self.lock:
+            if dismiss:
+                self.alerts.clear()
+            return list(self.alerts)
+
+    def _observe_docker(self, peer, report):
+        now = time.monotonic()
+        previous = self.docker_baselines.pop(peer['id'],None)
+        current = docker_states(report)
+        if current is None:
+            return
+        expiry = now + min(20-report.get('Age',0),20 if peer['id']==self.state['id'] else LIVE)
+        self.docker_baselines[peer['id']] = expiry,current
+        if previous is None or previous[0]<=now:
+            return
+        for uid,(name,state,unhealthy) in current.items():
+            old = previous[1].get(uid)
+            if old is None:
+                continue
+            if state in ('exited','dead') and old[1] in ('running','paused','restarting'):
+                event = 'Stopped'
+            elif unhealthy and not old[2]:
+                event = 'Unhealthy'
+            else:
+                continue
+            self.alerts.appendleft(f"{time.strftime('%H:%M:%S')}   ·   {peer['name']}   ·   {event}   ·   {name}")
+
+    @property
+    def docker_enabled(self):
+        with self.lock:
+            return self.active and self.state.get('share_docker') is True
+
+    def publish_docker(self, rows, partial=False):
+        # Only send display fields. Never include raw CLI output, errors or configuration.
+        with self.lock:
+            if not self.docker_enabled:
+                return
+            report = dict(Available=rows is not None, Partial=bool(partial),
+                          Total=len(rows) if rows else 0, Rows=[])
+            for row in (rows or [])[:80]:
+                try:
+                    cpu, memory, network, disk = row.usage
+                    report['Rows'].append(dict(Id=clean(row.id,12), Name=clean(row.name,96),
+                        State=clean(row.state,20), Status=clean(row.status,96), Image=clean(row.image,128),
+                        Cpu=clean(cpu,20), Memory=clean(memory,48), Network=clean(network,48), Disk=clean(disk,48)))
+                except ValueError:
+                    report['Partial'] = True
+            self.docker = time.monotonic(), report
+            self._observe_docker(self.state, report)
 
     def _packet(self):
         data,interval,paused,stamp = self.current or (None,1,False,0)
@@ -420,9 +511,21 @@ class Mesh:
             except ERRORS:
                 data = None
         now = time.monotonic()
-        return dict(peer=self._self(),data=data,interval=interval,paused=paused,
-                    members=[p for key,p in self.state['peers'].items()
-                             if key in self.events and now-self.events[key]['seen']<LIVE])
+        packet = dict(peer=self._self(),data=data,interval=interval,paused=paused,
+                      members=[p for key,p in self.state['peers'].items()
+                               if key in self.events and now-self.events[key]['seen']<LIVE])
+        if self.docker and not paused and self.docker_enabled:
+            sampled, report = self.docker
+            if now-sampled < 20:
+                packet['docker'] = dict(report, Age=int(now-sampled))
+                # Leave room for encryption and framing inside the existing 128 KiB limit.
+                while len(json.dumps(packet,ensure_ascii=False).encode()) > 94000:
+                    rows = packet['docker']['Rows']
+                    if not rows:
+                        del packet['docker']
+                        break
+                    packet['docker']['Rows'] = rows[:len(rows)//2]
+        return packet
 
     def _learn(self,peer):
         endpoint(self.state['host'],peer['host'])
@@ -446,6 +549,7 @@ class Mesh:
                 if uid not in new or old['host']!=new[uid]['host']:
                     self.retired[uid,old['host']] = now+LIVE
                     self.events.pop(uid,None)
+                    self.docker_baselines.pop(uid,None)
             # An explicit invitation can still admit a returning machine.
             self.retired.pop((peer['id'],peer['host']),None)
 
@@ -462,6 +566,7 @@ class Mesh:
             raise ValueError
         others = self._members(peer,msg['members']).values()
         self._learn(peer)
+        self._observe_docker(peer, None if msg['paused'] else msg.get('docker'))
         # Introductions are used to establish independent, direct connections.
         peers = dict(self.state['peers'])
         known = {p['host'] for p in peers.values()} | {self.state['host']}

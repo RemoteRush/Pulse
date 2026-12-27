@@ -14,6 +14,8 @@ MENU = [('show','Open Pulse'),('local','This PC'),('center','Command Center'),
         ('optimizer','System optimizer'),('overlay','Toggle game overlay'),('sessions','Game sessions'),
         ('setup','Help and setup'),('settings','Settings'),('activity','Activity log'),
         ('hide','Hide Pulse'),('quit','Quit Pulse')]
+if not WIN:
+    MENU.insert(4,('docker','Docker containers'))
 
 
 def command(mode='tray'):

@@ -13,6 +13,7 @@ namespace PulseLite {
     internal sealed class View {
         internal Member Peer;
         internal Snapshot Data;
+        internal DockerReport Docker;
         internal bool Paused;
         internal double Seen;
         internal string Status {
@@ -38,6 +39,34 @@ namespace PulseLite {
         int interval=1;
         bool paused;
         double sampleTime;
+        readonly Queue<string> alerts=new Queue<string>();
+        DockerReport localDocker;
+        double dockerTime;
+        internal string[] Alerts {get {lock(gate)return alerts.Reverse().ToArray();}}
+        internal int AlertCount {get {lock(gate)return alerts.Count;}}
+        internal void ClearAlerts() {lock(gate)alerts.Clear();}
+        internal bool ShareDocker {get {lock(gate)return group!=null && group.shareDocker;}}
+        internal void SetDockerSharing(bool enabled) {
+            lock(gate) {
+                if(group==null)throw new InvalidOperationException("Join a group first.");
+                Commit(group.local,group.members,secret,group.enabled,enabled);
+                localDocker=null;
+            }
+        }
+        void NotifyDocker(Member source,DockerReport previous,DockerReport current) {
+            foreach(string change in DockerReport.Changes(previous,current)) {
+                if(alerts.Count>=50)alerts.Dequeue();
+                alerts.Enqueue(DateTime.Now.ToString("HH:mm:ss")+"   ·   "+source.name+"   ·   "+change);
+            }
+        }
+        internal void PublishDocker(string id,DockerReport report) {
+            lock(gate) {
+                if(listener==null || !group.shareDocker || group.local.id!=id || paused)return;
+                double now=Format.Now;
+                if(now-dockerTime<20)NotifyDocker(group.local,localDocker,report);
+                localDocker=report;dockerTime=now;
+            }
+        }
         internal volatile string Error="";
         static readonly byte[] Purpose=Wire.Bytes("PulseLite:group:v1");
         internal Mesh(int port=47821,bool testLoopback=false) {
@@ -132,9 +161,10 @@ namespace PulseLite {
             }
             if(volumes>64)throw new InvalidDataException();
         }
-        void Commit(Member local,Member[] members,byte[] key,bool enabled) {
+        void Commit(Member local,Member[] members,byte[] key,bool enabled,bool? shareDocker=null) {
             ValidateMembers(local,members);
-            var record=new GroupState{local=local,members=members,key=Wire.Encode(key),enabled=enabled};
+            var record=new GroupState{local=local,members=members,key=Wire.Encode(key),enabled=enabled,
+                shareDocker=shareDocker??(group!=null && group.shareDocker)};
             var protectedBytes=ProtectedData.Protect(Wire.Json(record),Purpose,DataProtectionScope.CurrentUser);
             Store.Write(FileName,protectedBytes);
             group=record;secret=key;
@@ -196,6 +226,7 @@ namespace PulseLite {
         }
         internal void CancelInvite() {lock(gate)invite=null;}
         void Stop() {
+            localDocker=null;alerts.Clear();
             var old=listener;
             listener=null;invite=null;
             if (old!=null)old.Close();
@@ -239,7 +270,7 @@ namespace PulseLite {
         }
         public void Dispose() {lock(gate){disposed=true;Stop();}}
         internal void Publish(Snapshot value,int seconds,bool isPaused) {
-            lock(gate){data=value;sampleTime=Format.Now;interval=seconds;paused=isPaused;}
+            lock(gate){data=value;sampleTime=Format.Now;interval=seconds;paused=isPaused;if(paused)localDocker=null;}
         }
         internal View[] Overview() {
             lock(gate) {
@@ -250,7 +281,12 @@ namespace PulseLite {
         }
 
         Packet LocalPacket() {
+            double age=Format.Now-dockerTime;
+            var docker=localDocker==null || paused || age>=20?null:new DockerReport{
+                Available=localDocker.Available,Partial=localDocker.Partial,Rows=localDocker.Rows,
+                Total=localDocker.Total,Age=(int)age};
             return new Packet{peer=group.local,data=paused || Format.Now-sampleTime<=interval*3+3 ? data:null,
+                docker=docker,
                 interval=interval,paused=paused,members=group.members.Where(p=>views.ContainsKey(p.id)
                     && Format.Now-views[p.id].Seen<12).ToArray()};
         }
@@ -299,7 +335,13 @@ namespace PulseLite {
             ValidateMembers(peer,packet.members);
             Check(packet.data);
             Learn(peer,packet.members,false);
-            views[peer.id]=new View{Peer=peer,Data=packet.data,Paused=packet.paused,Seen=Format.Now};
+            var report=!packet.paused && DockerReport.Valid(packet.docker)?packet.docker:null;
+            View previous;
+            if(views.TryGetValue(peer.id,out previous) && previous.Docker!=null &&
+               Format.Now-previous.Seen<12 && Format.Now-previous.Seen+previous.Docker.Age<20)
+                NotifyDocker(peer,previous.Docker,report);
+            views[peer.id]=new View{Peer=peer,Data=packet.data,Paused=packet.paused,Seen=Format.Now,
+                Docker=report};
         }
         void Incoming(Socket server,Socket client,string ip) {
             try {
