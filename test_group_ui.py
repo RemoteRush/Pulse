@@ -8,6 +8,7 @@ from unittest.mock import patch
 import tkinter as tk
 
 import mesh
+import linux_docker
 import pulse
 from test_mesh import metrics
 
@@ -83,7 +84,21 @@ class NetworkUI(unittest.TestCase):
                 self.assertFalse(pulse.preferences()['center'])
                 self.assertTrue(app.mesh.active)
                 click('center')
-                click('group')
+                def collect(cancel, results, sizes):
+                    row = linux_docker.Container('a'*64,'cache','running','Up','redis:7')
+                    results.put(([row], 'Sample', False))
+                with patch('group_ui.os') as system, patch.object(pulse,'WIN',False), \
+                        patch.object(linux_docker,'collect',collect):
+                    system.name = 'posix'
+                    click('group')
+                    share = next(w for w in items(app.popup) if isinstance(w,tk.Checkbutton))
+                    self.assertFalse(app.mesh.docker_enabled)
+                    share.invoke()
+                    pump(3,lambda:app.mesh.docker is not None)
+                    self.assertIsNone(app.docker_window)
+                    self.assertEqual(app.mesh._packet()['docker']['Rows'][0]['Name'],'cache')
+                    share.invoke()
+                    self.assertNotIn('docker',app.mesh._packet())
                 press('Pause sharing')
                 self.assertFalse(app.mesh.active)
                 press('Resume sharing')

@@ -69,6 +69,7 @@ namespace PulseLite {
         internal bool Paused;
         internal string Error="";
         internal Action OnGroup,OnChange;
+        internal Action<string> OnDocker;
         internal string Detail;
         readonly VScrollBar scroll=new VScrollBar{Visible=false,TabStop=false};
         readonly List<Rectangle> boxes=new List<Rectangle>();
@@ -263,6 +264,19 @@ namespace PulseLite {
             Ui.Text(g,Network.Joined?"Manage group":"Set up sharing",Ui.Mint,14,width-145,7,143,40,true,1);
             offset=67;
         }
+        bool expandedAlerts;
+        void DockerAlerts(Graphics g,string[] alerts,int lines) {
+            if(lines==0)return;
+            int y=offset;
+            Ui.Box(g,Ui.Danger,0,y,width,38+lines*25,10);
+            var toggle=Target(6,y+2,width-115,32,()=>{expandedAlerts=!expandedAlerts;Invalidate();});
+            Ui.Text(g,"Docker alerts ("+alerts.Length+")"+(alerts.Length>1?(expandedAlerts?"    ‹ Collapse":"    › Show all"):""),
+                toggle==Ui.Edge?Ui.Red:Ui.Ink,14,14,y+1,width-130,32,true);
+            Target(width-100,y+2,95,32,()=>{Network.ClearAlerts();expandedAlerts=false;Invalidate();});
+            Ui.Text(g,"Dismiss all",Ui.Ink,13,width-111,y+1,96,32,true,2);
+            for(int i=0;i<lines;i++)Ui.Text(g,alerts[i],Ui.Ink,14,14,y+31+i*25,width-28,25);
+            offset+=48+lines*25;
+        }
         void Machine(Graphics g,View v) {
             int y=offset;
             offset+=132;
@@ -304,10 +318,13 @@ namespace PulseLite {
             Snapshot snap=Local;
             bool center=Settings.Center;
             var list=center?Network.Overview():null;
+            var alerts=center?Network.Alerts:null;
+            int lines=center && alerts.Length>0?(expandedAlerts?alerts.Length:1):0;
             var detail=center && Detail!=null?list.FirstOrDefault(v=>v.Peer.id==Detail):null;
             if(detail!=null)snap=detail.Status=="Offline"?null:detail.Data;
             int required=!center||detail!=null ? (snap==null?108:Enumerable.Range(0,4).Sum(n=>Block(n,snap)+10)-10)
                 +(detail==null?0:60) : 67+(list.Length+1)*132-10;
+            if(lines>0)required+=48+lines*25;
             int available=Ui.D(Height);
             scroll.LargeChange=Math.Max(1,available);
             scroll.SmallChange=50;scroll.Maximum=Math.Max(0,required-1);
@@ -319,7 +336,7 @@ namespace PulseLite {
             boxes.Clear();actions.Clear();offset=0;
             if(width<350 || Height<10)return;
             if(center && detail==null) {
-                GroupTop(g);Machine(g,null);
+                GroupTop(g);DockerAlerts(g,alerts,lines);Machine(g,null);
                 foreach(var v in list)Machine(g,v);
                 if(!Network.Joined && available>258) {
                     Ui.Text(g,"Connect a trusted PC on the same LAN or VPN to compare live readings.",Ui.Muted,
@@ -331,9 +348,13 @@ namespace PulseLite {
                 Color edge=Target(1,4,143,40,()=>Mode(true));
                 Ui.Box(g,Ui.Panel,1,4,143,40,8,edge);
                 Ui.Text(g,"‹   All machines",Ui.Mint,14,1,4,143,40,true,1);
-                Ui.Text(g,detail.Peer.name,Ui.Ink,17,162,4,width-295,40,true);
+                Ui.Text(g,detail.Peer.name,Ui.Ink,17,162,4,width-420,40,true);
+                Color dockerEdge=Target(width-249,4,133,40,()=>OnDocker(detail.Peer.id));
+                Ui.Box(g,detail.Docker==null?Ui.Panel:Ui.Accent,width-249,4,133,40,8,dockerEdge);
+                Ui.Text(g,"View Docker",Ui.Mint,14,width-249,4,133,40,true,1);
                 Ui.Text(g,detail.Status,Ui.Sub,14,width-122,4,115,40,true,2);
                 offset=60;
+                DockerAlerts(g,alerts,lines);
             }
             if(snap==null) {
                 Ui.Box(g,Ui.Panel,1,offset+1,width-2,102,12,Ui.Edge);

@@ -63,6 +63,9 @@ def payloads(dist):
             expected = (set(PREPARED_RELEASE["Lite"])-{"PulseLite.exe"}) | {"Pulse.exe"}
         if key=="pulse.py":
             expected.add("activity.py")
+            # Windows-only releases still reuse the reviewed pre-Docker Linux archive.
+            if digest(files.get("pulse.py", b"")) != GRAPH_RELEASE["pulse.py"]["pulse.py"]:
+                expected.add("linux_docker.py")
         if set(files) != expected:
             raise ValueError("Review changes to the release file list for " + key)
         for name in files:

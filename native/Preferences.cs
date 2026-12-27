@@ -364,7 +364,10 @@ namespace PulseLite {
                     ttl.Text=mesh.Pending?TimeSpan.FromSeconds(Math.Max(0,expires-Format.Now)).ToString(@"mm\:ss")+" left":"";
                 };
             } else Info("Resume to reconnect and invite another machine. To change network addresses, select a different local address before resuming.",266,76);
-            Info("Sharing uses TCP 47821 on the selected address. Only allow private networks in your firewall. Never forward this port to the internet.",446,63);
+            Ui.Check(panel,"Share Docker names, images, IDs, status and usage with all members",22,432,585,
+                mesh.ShareDocker,value=>Run("Saving Docker sharing…",()=>mesh.SetDockerSharing(value),
+                    value?"Docker sharing enabled, including in the tray.":"Docker sharing disabled."));
+            Info("Use TCP 47821 only on private networks. Never forward this port.",466,40);
         }
         static string Describe(int status) {return status==1?"Installed":status==0?"Missing":status==-1?"Disabled":"Unknown";}
         void Install(bool driver) {

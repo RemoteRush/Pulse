@@ -128,6 +128,13 @@ class GroupDialog:
                 self.address()
                 if group.error:
                     self.label('Could not listen on the saved address. Pick an available adapter and check that only one copy of Pulse is open.',10,GOLD)
+            if os.name != 'nt':
+                self.docker = tk.BooleanVar(self.win, state.get('share_docker') is True)
+                tk.Checkbutton(self.win, text='Share Docker containers with this group',
+                               variable=self.docker, command=self.toggle_docker,
+                               bg=PANEL, fg=INK, selectcolor=BG, activebackground=PANEL,
+                               activeforeground=MINT).pack(anchor='w', pady=(8,0))
+                self.label('All members can see container names, short IDs, images, status and usage while Pulse runs, even in the tray.',9)
             self.error = self.label('',10,GOLD)
             row = self.row()
             self.button(row,'Save name',self.rename,True)
@@ -235,6 +242,15 @@ class GroupDialog:
         else:
             self.close()
         self.app.draw()
+
+    def toggle_docker(self):
+        try:
+            self.group.share_docker(self.docker.get())
+            self.error.config(text='')
+        except (OSError, ValueError) as exc:
+            self.docker.set(self.group.state.get('share_docker') is True)
+            self.error.config(text=str(exc))
+            self.position()
 
     def toggle(self):
         try:

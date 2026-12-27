@@ -1,5 +1,6 @@
 """Local tests for driver recommendations, verified launch, help and the HUD."""
 import hashlib
+import os
 from pathlib import Path
 import tempfile
 import time
@@ -9,6 +10,7 @@ from unittest.mock import Mock, patch
 
 import desktop
 import games
+import linux_docker
 import overlay
 import pulse
 import sensor_setup
@@ -224,6 +226,79 @@ class OverlayTests(unittest.TestCase):
             self.assertEqual(pulse.preferences(),pulse.DEFAULT)
 
 
+class DockerTests(unittest.TestCase):
+    listing = ('b|web|running|Up 4 hours (healthy)|nginx:stable\n'
+               'a|cache|running|Up 1 minute (unhealthy)|redis:7\n'
+               'c|worker|exited|Exited (1) 3 minutes ago|jobs:1\n')
+
+    def test_local_dashboard_only(self):
+        with patch('dashboard.os') as system:
+            system.name = 'posix'
+            for width in (660, 820, 1024):
+                scene = pulse.Dashboard(width, 1, pulse.DEFAULT, {})
+                scene.render(metrics())
+                targets = dict(scene.targets)
+                self.assertLess(targets['sessions'][2], targets['docker'][0])
+                self.assertLess(targets['docker'][2], width)
+                peer = dict(status='Live', name='Peer', host='other')
+                scene = pulse.Dashboard(width, 1, pulse.DEFAULT, {})
+                scene.render(metrics(), remote=peer)
+                self.assertNotIn('docker', dict(scene.targets))
+
+    def test_usage_sort(self):
+        rows, _ = linux_docker.snapshot(Mock(side_effect=[self.listing,
+            'a|9%|999MiB / 64GiB|1B / 0B|1MB / 2GB\nb|101%|1GiB / 2GiB|0B / 9B|900MB / 1MB']))
+        sizes = linux_docker.DiskSizes()
+        query = Mock(return_value='a|990MB (virtual 8GB)\nb|1.1GB (virtual 2GB)\nc|unknown')
+        sizes.apply(rows, query)
+        sizes.apply(rows, query)
+        query.assert_called_once_with(linux_docker.SIZES)
+        for column in ('CPU', 'RAM used', 'Disk space', 'Disk I/O'):
+            first = 'abc' if column == 'Disk I/O' else 'bac'
+            for descending in (True, False):
+                actual = linux_docker.ordered(rows, column, descending)
+                self.assertEqual(''.join(r.id for r in actual), first if descending else first[1::-1]+'c')
+        sizes.next_check = 0
+        sizes.apply(rows, Mock(side_effect=TimeoutError()))
+        self.assertTrue(all(r.space == '—' for r in rows))
+
+    def test_join_by_id(self):
+        stats = ('a|112%|2GiB / 8GiB|1MB / 2MB|3MB / 4MB\n'
+                 'replacement|5%|1GiB|0B|0B\n')
+        query = Mock(side_effect=[self.listing, stats])
+        rows, partial = linux_docker.snapshot(query)
+        self.assertTrue(partial)
+        self.assertEqual([r.name for r in rows], ['cache', 'web', 'worker'])
+        self.assertIn('unhealthy', rows[0].status)
+        self.assertEqual(rows[0].usage, ('112%', '2GiB / 8GiB', '1MB / 2MB', '3MB / 4MB'))
+        self.assertEqual(rows[1].usage, rows[2].usage)
+        self.assertEqual(rows[1].usage[0], '—')
+
+    def test_empty_offline_and_partial(self):
+        query = Mock(return_value='')
+        self.assertEqual(linux_docker.snapshot(query), ([], False))
+        query.assert_called_once_with(linux_docker.LIST)
+        rows, partial = linux_docker.snapshot(Mock(side_effect=[self.listing, TimeoutError()]))
+        self.assertTrue(partial)
+        self.assertEqual(len(rows), 3)
+        with self.assertRaises(OSError):
+            linux_docker.snapshot(Mock(side_effect=OSError()))
+        with self.assertRaises(ValueError):
+            linux_docker.snapshot(lambda args: 'invalid')
+
+    def test_local_only(self):
+        with patch.dict(os.environ, DOCKER_HOST='ssh://remote', DOCKER_CONTEXT='remote',
+                        XDG_RUNTIME_DIR='/run/user/1234'), patch.object(Path, 'is_socket', return_value=False):
+            self.assertEqual(linux_docker.local_host(), 'unix:///var/run/docker.sock')
+            os.environ['DOCKER_HOST'] = 'unix:///custom/docker.sock'
+            self.assertEqual(linux_docker.local_host(), 'unix:///custom/docker.sock')
+        if os.name != 'nt':
+            self.assertIn('docker', dict(desktop.MENU))
+            with patch.dict(os.environ, DOCKER_HOST='', XDG_RUNTIME_DIR='/run/user/1234'), \
+                    patch.object(Path, 'is_socket', return_value=True):
+                self.assertEqual(linux_docker.local_host(), 'unix:///run/user/1234/docker.sock')
+
+
 class SettingsAndOverlay(unittest.TestCase):
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
@@ -246,6 +321,39 @@ class SettingsAndOverlay(unittest.TestCase):
         self.app.close()
         self.assertFalse(self.errors,self.errors)
         self.app = self.root = None
+
+    def test_docker_window(self):
+        def sample(cancel, results, sizes):
+            rows, _ = linux_docker.snapshot(Mock(side_effect=[DockerTests.listing, '']))
+            results.put((rows, 'Sample', True))
+
+        with patch.object(linux_docker, 'collect', sample), patch.object(pulse, 'WIN', False):
+            self.app.action('docker')
+            view = self.app.docker_window
+            self.app.desktop_action('docker')
+            self.assertIs(view, self.app.docker_window)
+            deadline = time.monotonic() + 3
+            while view.rows is None and time.monotonic() < deadline:
+                self.root.update()
+                time.sleep(.01)
+            self.assertEqual(view.table.get_children(), ('a', 'b', 'c'))
+            view.rows[0].space = '800MB'
+            view.rows[1].space = '1GB'
+            view.sort_by('Disk space')
+            self.assertEqual(view.table.get_children(), ('b', 'a', 'c'))
+            view.search.set('NGINX')
+            self.assertEqual(view.table.get_children(), ('b',))
+            view.search.set('')
+            view.display(view.rows, 'Updated')
+            self.assertEqual(view.table.get_children(), ('b', 'a', 'c'))
+            self.app.action('pause')
+            self.assertTrue(view.paused)
+            self.assertEqual(self.app.docker_feed.next_check, 0)
+            self.app.action('pause')
+            self.assertFalse(view.paused)
+            self.app.hide()
+            self.assertIsNone(self.app.docker_window)
+            self.assertFalse(view.winfo_exists())
 
     def test_activity_view_and_preparation_preference(self):
         pulse.SETTINGS.write_text('{"fps_prepare":"arena.exe"}',encoding='utf-8')
@@ -336,7 +444,6 @@ class SettingsAndOverlay(unittest.TestCase):
         guide.close()
 
     def test_record_session_with_overlay_off(self):
-        import os
         from processes import Row
         app = self.app
         app.cfg['overlay_auto'] = False

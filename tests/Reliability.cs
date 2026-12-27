@@ -201,9 +201,59 @@ namespace PulseLite {
             Check(Format.Temp(50,true)=="122°F" && Format.Temp(null,false)=="—","temperature units");
             Check(!Format.Thermal(Double.NaN).HasValue && !Format.Load(101).HasValue,"invalid samples");
         }
+        static void Containers() {
+            bool partial;
+            int calls=0;
+            var empty=DockerMonitor.Read(cmd=>{calls++;return "";},out partial);
+            Check(empty.Length==0 && calls==1 && !partial,"empty Docker engine skips stats");
+            string listing="b|db|running|Up 1 hour (healthy)|postgres:16\r\n"+
+                "a|api|running|Up 2 minutes (unhealthy)|local/api:latest\n"+
+                "c|worker|exited|Exited (1) 2 hours ago|jobs:1\n";
+            var rows=DockerMonitor.Read(cmd=>cmd.StartsWith("ps ")?listing:
+                "a|113%|128MiB / 2GiB|1MB / 2MB|3MB / 4MB\nb|2%|1GiB / 2GiB|0B / 0B|0B / 0B\n",out partial);
+            Check(!partial && rows.Length==3 && rows[0].Name=="api" && rows[0].Cpu=="113%" &&
+                rows[1].Cpu=="2%" && rows[2].Cpu=="—","Docker stats by ID and stopped containers");
+            Check(rows[0].Status.Contains("unhealthy") && rows[0].Memory=="128MiB / 2GiB" &&
+                rows[0].Network=="1MB / 2MB" && rows[0].Disk=="3MB / 4MB","Docker health and usage");
+            rows=DockerMonitor.Read(cmd=>cmd.StartsWith("ps ")?listing:"new|4%|1GB|0B|0B",out partial);
+            Check(partial && rows.All(row=>row.Cpu=="—"),"ignore replaced containers");
+            rows=DockerMonitor.Read(cmd=>{if(cmd.StartsWith("ps "))return listing;throw new IOException();},out partial);
+            Check(partial && rows.Length==3,"Docker list survives stats failure");
+            DockerMonitor.AddSizes(rows,cmd=>rows[0].Id+"|999MB (virtual 8GB)\n"+rows[1].Id+"|1.1GB (virtual 2GB)");
+            Check(rows[0].Space=="999MB" && rows[2].Space=="—","Docker writable layer by ID");
+            rows[0].Cpu="9%";rows[1].Cpu="105%";
+            rows[0].Memory="999MiB / 64GiB";rows[1].Memory="1GiB / 2GiB";
+            rows[0].Disk="800MB / 1B";rows[1].Disk="1MB / 1GB";
+            foreach(int column in new[]{2,3,4,5}) {
+                Check(DockerSort.Order(rows,column,true).SequenceEqual(new[]{rows[1],rows[0],rows[2]}) &&
+                    DockerSort.Order(rows,column,false).SequenceEqual(rows),"Docker numeric sort, missing last "+column);
+            }
+            Refuse(()=>DockerMonitor.Read(cmd=>"invalid",out partial),"invalid Docker output");
+            var report=new DockerReport{Rows=rows,Available=true,Total=rows.Length};
+            Check(DockerReport.Valid(report),"valid remote container report");
+            var healthy=DockerReport.FromLocal(new[]{new DockerRow{Id="123",Name="api",State="running",Status="Up",Image="web"}},false);
+            var sick=DockerReport.FromLocal(new[]{new DockerRow{Id="123",Name="api",State="running",Status="Up (unhealthy)",Image="web"}},false);
+            var exit=DockerReport.FromLocal(new[]{new DockerRow{Id="123",Name="api",State="exited",Status="Exited",Image="web"}},false);
+            Check(!DockerReport.Changes(null,sick).Any() && !DockerReport.Changes(sick,sick).Any(),"no startup or repeated Docker alerts");
+            Check(DockerReport.Changes(healthy,sick).Single().Contains("Unhealthy") &&
+                DockerReport.Changes(sick,exit).Single().Contains("Stopped"),"Docker alert transitions");
+            Check(!DockerReport.Changes(exit,healthy).Any() && !DockerReport.Changes(healthy,null).Any(),"recovery and lost connection");
+            exit.Rows[0].Id="456";
+            Check(!DockerReport.Changes(healthy,exit).Any(),"replacement is not a stopped container");
+            report.Age=20;
+            Check(!DockerReport.Valid(report),"expired remote report");
+            report.Age=0;
+            rows[1].Id=rows[0].Id;
+            Check(!DockerReport.Valid(report),"duplicate remote ID");
+            rows[1].Id="unique";
+            rows[1].Name="line\nbreak";
+            Check(!DockerReport.Valid(report),"remote control characters");
+            report.Rows=new DockerRow[81];report.Total=81;
+            Check(!DockerReport.Valid(report),"oversized report");
+        }
         static int Main(string[] args) {
             Store.Root=Directory.CreateDirectory(Path.Combine(args[0],"reliability-"+Guid.NewGuid().ToString("N"))).FullName;
-            Profiles();Security();Frames();Games();Sensors();
+            Profiles();Security();Frames();Games();Sensors();Containers();
             var cpu=new Device{name="AMD Ryzen 7"};
             Check(!PawnInstaller.Needed(cpu,2,0) && PawnInstaller.Needed(cpu,3,0),"wait for missing readings");
             foreach(int state in new[]{-2,-1,1})

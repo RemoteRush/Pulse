@@ -120,7 +120,7 @@ namespace PulseLite {
         System.Collections.Generic.Dictionary<string,string> saved;
         internal string Shortcut="";
         internal bool ShowingOverlay {get{return overlay!=null;}}
-        readonly ActionButton local,center,optimize,setup,pause,customize,game,help,history;
+        readonly ActionButton local,center,optimize,setup,pause,customize,game,help,history,docker;
         readonly ToolTip tips=new ToolTip();
         readonly System.Windows.Forms.Timer timer=new System.Windows.Forms.Timer{Interval=1000};
         readonly AutoResetEvent wake=new AutoResetEvent(false);
@@ -150,6 +150,9 @@ namespace PulseLite {
         ToolStripMenuItem trayOverlay;
         Preferences preferences;
         Optimizer optimizer;
+        DockerWindow containers;
+        DockerWindow remoteDocker;
+        string dockerPeer;
         internal MonitorWindow(Options o,Mesh mesh) {
             Settings=o;Network=mesh;saved=o.Summary();
             if(Settings.PresentMon && !Tools.Has(Tools.Pm))Settings.PresentMon=false;
@@ -162,10 +165,14 @@ namespace PulseLite {
             optimize=Ui.Button(this,"Optimizer",0,0,103,40,OpenOptimizer,true);
             pause=Ui.Button(this,"Pause",0,0,72,40,Pause);
             setup=Ui.Button(this,"Settings",0,0,85,40,()=>Configure(0));
-            Body=new Dashboard(o,mesh){OnGroup=()=>Configure(2),OnChange=Changed};
+            Body=new Dashboard(o,mesh){OnGroup=()=>Configure(2),OnChange=Changed,OnDocker=OpenRemoteDocker};
             Controls.Add(Body);
             help=Ui.Button(this,"Help & sensors",0,0,133,36,()=>Configure(3));
             history=Ui.Button(this,"Game sessions",0,0,134,36,OpenSessions);
+            docker=Ui.Button(this,"Docker",0,0,82,36,()=>{
+                if(Settings.Center && Body.Detail!=null)OpenRemoteDocker(Body.Detail);
+                else OpenDocker();
+            });
             game=Ui.Button(this,"Game overlay",0,0,145,36,Toggle);
             customize=Ui.Button(this,"Customize",0,0,106,36,()=>Configure(1));
             MinimumSize=SizeFromClientSize(new Size(Ui.P(708),Ui.P(338)));
@@ -190,7 +197,11 @@ namespace PulseLite {
             setup.Location=new Point(Ui.P(w-104),Ui.P(17));
             Body.SetBounds(Ui.P(18),Ui.P(72),ClientSize.Width-Ui.P(36),Math.Max(0,ClientSize.Height-Ui.P(134)));
             help.Location=new Point(Ui.P(18),Ui.P(h-49));
-            history.Location=new Point(Ui.P(159),Ui.P(h-49));
+            bool compact=w<794;
+            help.Text=compact?"Help":"Help & sensors";
+            help.Width=Ui.P(compact?63:133);
+            history.Location=new Point(Ui.P(compact?89:159),Ui.P(h-49));
+            docker.Location=new Point(Ui.P(compact?231:301),Ui.P(h-49));
             game.Location=new Point(Ui.P(w-277),Ui.P(h-49));
             customize.Location=new Point(Ui.P(w-125),Ui.P(h-49));
         }
@@ -212,11 +223,13 @@ namespace PulseLite {
                 Ui.Text(g,paused?"Paused":Body.Local==null?"Waiting":"Live",color,13,w-244,16,59,42,true);
             }
             string status=paused?"Sampling paused":lastTime==default(DateTime)?"Starting sensors…":
+                w<887?lastTime.ToString("HH:mm:ss")+"   ·   "+Settings.Interval+" s":
                 "Updated "+lastTime.ToString("HH:mm:ss")+"    ·    "+Settings.Interval+" s interval";
             if(Body.Error!="")status=Body.Error;
             if(tracking!=null && tracking.Error!="")status="FPS unavailable   ·   See Customize";
             if(persistenceFailed)status="Could not save settings";
-            Ui.Text(g,status,Ui.Muted,13,304,h-49,w-588,36);
+            int left=w<794?324:394;
+            Ui.Text(g,status,Ui.Muted,13,left,h-49,w-left-284,36);
         }
         internal void Post(Action callback) {
             if(stop || !IsHandleCreated || IsDisposed)return;
@@ -241,6 +254,7 @@ namespace PulseLite {
                 MenuItem("This PC",()=>{Body.Mode(false);Restore();});
                 MenuItem("Command Center",()=>{Body.Mode(true);Restore();});
                 MenuItem("System optimizer",OpenOptimizer);
+                MenuItem("Docker containers",OpenDocker);
                 trayOverlay=new ToolStripMenuItem("Game overlay"+(Shortcut==""?"":"    "+Shortcut),null,(s,e)=>Toggle());
                 menu.Items.Add(trayOverlay);
                 MenuItem("Game sessions",OpenSessions);
@@ -333,8 +347,40 @@ namespace PulseLite {
             if(Visible && WindowState!=FormWindowState.Minimized){Body.Invalidate();Invalidate();}
             RefreshOverlay();
         }
+        CancellationTokenSource dockerCheck;
+        double nextDocker;
+        void WatchDocker() {
+            int count=Network.AlertCount;
+            center.Text=count==0?"Command Center":"Command Center ("+count+")";
+            center.Accent=count==0?Ui.Mint:Ui.Gold;
+            if(paused || !Network.Active || !Network.ShareDocker) {
+                if(dockerCheck!=null)dockerCheck.Cancel();
+                nextDocker=0;
+                return;
+            }
+            var me=Network.Me;
+            if(me==null || dockerCheck!=null || Format.Now<nextDocker)return;
+            var check=dockerCheck=new CancellationTokenSource();
+            ThreadPool.QueueUserWorkItem(_=>{
+                DockerReport report;
+                try {
+                    bool partial;
+                    var rows=DockerMonitor.Read(cmd=>DockerMonitor.Query(cmd,check.Token),out partial);
+                    DockerMonitor.AddSizes(rows,cmd=>DockerMonitor.Query(cmd,check.Token));
+                    report=DockerReport.FromLocal(rows,partial);
+                } catch(Exception) {report=DockerReport.FromLocal(null,false);}
+                Post(()=>{
+                    if(!check.IsCancellationRequested) {
+                        Network.PublishDocker(me.id,report);
+                        nextDocker=Format.Now+5;
+                    }
+                    check.Dispose();dockerCheck=null;
+                });
+            });
+        }
         void Tick() {
             if(exiting)return;
+            WatchDocker();
             if(tray!=null && tray.Check(Format.Now,!Visible,Activity))Restore();
             var sample=Body.Local;
             string state=sample==null?"Waiting for readings.":"Temperature coverage • CPU "+
@@ -408,6 +454,7 @@ namespace PulseLite {
             }
             wake.Set();
             Activity.Add("Pulse",paused?"Monitoring paused.":"Monitoring resumed.");
+            if(containers!=null && !containers.IsDisposed)containers.SetPaused(paused);
             RebuildCounter();
             RefreshButtons();
             Invalidate(true);
@@ -572,6 +619,25 @@ namespace PulseLite {
                 Math.Max(area.Top,Math.Min(area.Bottom-window.Height,Top+(Height-window.Height)/2)));
             window.Show(this);
         }
+        void OpenRemoteDocker(string id) {
+            if(remoteDocker!=null && !remoteDocker.IsDisposed && dockerPeer!=id)remoteDocker.Close();
+            if(remoteDocker==null || remoteDocker.IsDisposed) {
+                dockerPeer=id;
+                remoteDocker=new DockerWindow(false,remote:()=>Network.Overview().FirstOrDefault(v=>v.Peer.id==id));
+                ShowChild(remoteDocker);
+            }
+            if(remoteDocker.WindowState==FormWindowState.Minimized)remoteDocker.WindowState=FormWindowState.Normal;
+            remoteDocker.Activate();
+        }
+        void OpenDocker() {
+            Restore();
+            if(containers==null || containers.IsDisposed) {
+                containers=new DockerWindow(paused);
+                ShowChild(containers);
+            }
+            if(containers.WindowState==FormWindowState.Minimized)containers.WindowState=FormWindowState.Normal;
+            containers.Activate();
+        }
         void OpenOptimizer() {
             Restore();
             if(optimizer==null || optimizer.IsDisposed) {
@@ -648,6 +714,8 @@ namespace PulseLite {
                     if(!preferences.IsDisposed)return;
                 }
                 if(sessions!=null && !sessions.IsDisposed)sessions.Close();
+                if(containers!=null && !containers.IsDisposed)containers.Close();
+                if(remoteDocker!=null && !remoteDocker.IsDisposed)remoteDocker.Close();
                 if(activityWindow!=null && !activityWindow.IsDisposed)activityWindow.Close();
                 Activity.Add("Pulse","Dashboard hidden. Background monitoring continues.");
                 Hide();
@@ -661,6 +729,7 @@ namespace PulseLite {
         internal void Shutdown() {
             if(disposed)return;
             disposed=exiting=stop=true;
+            if(dockerCheck!=null)dockerCheck.Cancel();
             if(started && GameHistory.Current!=null)Finished(GameHistory.Current);
             if(started){Activity.Add("Pulse","Quit.");Activity.Flush(true);}
             timer.Stop();timer.Dispose();

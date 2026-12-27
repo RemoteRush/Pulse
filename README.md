@@ -3,6 +3,7 @@
 Pulse is a lightweight system monitor for Windows and Linux. Track CPU and GPU load, temperatures, memory and storage activity on a live dashboard. A compact overlay shows selected metrics while you play, and session graphs let you compare game and background process usage over time.
 
 - **This PC** shows local sensors and collapsible sections. Missing measurements appear as a dash.
+- **Docker** on Linux and Windows shows local containers, health, CPU, memory, network traffic and disk activity.
 - **Game overlay** supports automatic detection, per-app overrides, adjustable size, placement, opacity and FPS capture. Some protected or exclusive fullscreen games may block measurements.
 - **Command Center** lets paired computers see each other on a trusted LAN or private VPN. Sharing is off by default.
 - **Optimizer** shows process usage and previews cleanup. Review every item before confirming. File deletion is permanent and forced exits can lose work.
@@ -31,6 +32,37 @@ The standalone build includes DirectX FPS capture. To enable Prepared FPS, creat
 ### Linux
 
 Install the system dependencies described in [the Linux guide](CLASSIC.md#linux). With Python 3.10 or newer, a graphical session and Tk available, install the libraries in requirements.txt and run `python pulse.py`. Use `python package_linux.py` to build packages. X11 offers the most complete overlay support.
+
+## Watching Docker containers
+
+On **Linux Mint**, run Pulse on the machine hosting your containers. Check that `docker ps` works from your desktop account without sudo. Pulse uses a local Unix socket. It checks an explicit `DOCKER_HOST=unix:///…` first, then the rootless socket in the user runtime directory, then `/var/run/docker.sock`. For a custom local socket, launch Pulse from a terminal with `DOCKER_HOST=unix:///path/to/docker.sock pulse-monitor`.
+
+For local monitoring on **Windows**, start Docker Desktop. Pulse uses its CLI in the default Program Files location and the local Windows Docker engine pipe. Viewing a Mint machine from Windows works without Docker Desktop on Windows.
+
+Choose **Docker** on the local dashboard or **Docker containers** in the tray menu. Filter by container name or image. Pulse lists stopped containers too. A dash means the reading is unavailable. Click a column heading to sort, then click again to reverse. Resource columns start highest first. Missing readings stay last, and the order survives filtering and refreshes.
+
+- **CPU** sorts by percentage, including values above 100% on multicore hosts.
+- **RAM used** sorts by usage, ignoring the limit.
+- **Disk space** shows the container’s writable layer, excluding image layers, volumes and bind mounts. Pulse checks this about once a minute with `docker ps --size`. Update the sharing host to see this column in Command Center.
+- **Disk I/O** sorts by cumulative bytes read plus written. **Network** uses the same rule for received and sent bytes.
+
+The local window refreshes five seconds after each check. Use **Refresh** to check immediately. Pulse retries if the engine is offline. Closing the window stops checks unless you enabled group sharing for Docker.
+
+### View Mint containers from Windows
+
+1. Run the updated Pulse on both machines. If they are already paired, keep the existing group. Otherwise open **Command Center → Set up sharing** on Windows, create a group and choose **New invitation**. Keep that window open while you use **Command Center → Join group** on Mint.
+2. On Mint, open **Command Center → Manage group** and check **Share Docker containers with this group**. The setting is off by default. Keep Pulse running on Mint, including in the tray if you prefer.
+3. On Windows, select the Mint machine in **Command Center** and choose **View Docker**. Filter by name or image to follow particular containers. Windows hosts can also share their local Docker readings from **Command Center → Manage group**.
+
+### Docker alerts
+
+Pulse watches every machine sharing Docker in the group while Command Center is connected. **Docker alerts** shows the machine, container, local time and event when a container stops or becomes unhealthy. Select **Show all** to review up to 50 recent alerts or **Dismiss all** to clear them. The count on Command Center remains visible when you switch to local metrics.
+
+Alerts are kept in memory. The first sample establishes a baseline. Unchanged failures, missing containers, pauses and disconnected hosts do not trigger stop alerts. A recovered container can alert again. Changes between samples may go unseen. Pausing group sharing or leaving the group clears the alerts.
+
+Every member of the trusted group receives the shared readings, including newly invited members. Pulse shares up to 80 containers in name order with short IDs, names, images, state, health and resource usage. It sends no container logs, environment variables or commands. The Windows view clears stale or disconnected readings. Pulse uses its existing encrypted connection on TCP 47821, so you can leave Docker's network API disabled.
+
+Uncheck the option on Mint to stop sharing Docker while keeping other metrics available. Pausing monitoring or group sharing also suspends Docker sharing. Leaving the group clears the setting. Pulse never changes container state or writes container readings to the activity log.
 
 ## Game detection and FPS
 

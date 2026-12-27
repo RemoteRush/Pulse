@@ -1,10 +1,73 @@
 using System;
 using System.IO;
+using System.Linq;
 using System.Drawing;
 using System.Drawing.Imaging;
 using System.Windows.Forms;
 namespace PulseLite {
     static class Smoke {
+        static void WaitFor(Func<bool> ready) {
+            var timeout=System.Diagnostics.Stopwatch.StartNew();
+            while(!ready()) {
+                if(timeout.ElapsedMilliseconds>3000)throw new Exception("Docker view did not update");
+                Application.DoEvents();
+                System.Threading.Thread.Sleep(10);
+            }
+        }
+        static void DockerView() {
+            bool offline=true;
+            using(var view=new DockerWindow(false,(command,cancel)=>{
+                if(offline)throw new IOException();
+                if(command.Contains("--size"))return "1|820MB (virtual 1.2GB)\n2|1.2GB (virtual 2GB)\n3|0B (virtual 200MB)";
+                return command.StartsWith("ps ")?
+                    "1|web|running|Up 8 hours (healthy)|nginx:stable\n2|cache|running|Up 1 min (unhealthy)|redis:7\n3|jobs|exited|Exited (0) 1 hour ago|worker:2":
+                    "1|1.45%|30MiB / 8GiB|2MB / 7MB|0B / 1MB\n2|12.3%|146MiB / 8GiB|4MB / 1MB|1MB / 3MB";
+            })) {
+                view.StartPosition=FormStartPosition.Manual;
+                view.ShowInTaskbar=false;
+                view.Location=new Point(-10000,-10000);
+                view.Show();
+                var grid=view.Controls.OfType<DataGridView>().Single();
+                var search=view.Controls.OfType<TextBox>().Single();
+                WaitFor(()=>view.Controls.OfType<Label>().Any(l=>l.Text=="Docker unavailable"));
+                offline=false;
+                view.SetPaused(false);
+                WaitFor(()=>view.Controls.OfType<Label>().Any(l=>l.Text.Contains("3 total")));
+                view.SortBy(2);
+                if((string)grid.Rows[0].Cells[0].Value!="cache")throw new Exception("CPU descending");
+                view.SortBy(2);
+                if((string)grid.Rows[0].Cells[0].Value!="web")throw new Exception("CPU ascending");
+                view.SortBy(4);
+                if((string)grid.Rows[0].Cells[4].Value!="1.2GB")throw new Exception("Writable space");
+                Render(view,"docker");
+                view.SetPaused(true);
+                search.Text="NGINX";
+                if(grid.Rows.Count!=1 || (string)grid.Rows[0].Cells[0].Value!="web")
+                    throw new Exception("Docker filter failed");
+                Console.WriteLine("PASS Docker outage, recovery and image filter");
+            }
+            var peer=new View{Peer=new Member{name="Mint"},Seen=Format.Now,Data=Fixture(),
+                Docker=new DockerReport{Available=true,Total=2,Rows=new[]{
+                    new DockerRow{Id="123456789abc",Name="web",State="running",Status="Up 8 hours (healthy)",
+                        Cpu="1.45%",Memory="30MiB / 8GiB",Network="2MB / 7MB",Disk="0B / 1MB",Image="nginx:stable"},
+                    new DockerRow{Id="abcdef123456",Name="worker",State="exited",Status="Exited (0) 1 hour ago",Image="worker:2"}
+                }}};
+            bool local=false;
+            using(var view=new DockerWindow(false,(cmd,token)=>{local=true;return "";},()=>peer)) {
+                view.StartPosition=FormStartPosition.Manual;
+                view.ShowInTaskbar=false;
+                view.Location=new Point(-10000,-10000);
+                view.Show();
+                var grid=view.Controls.OfType<DataGridView>().Single();
+                WaitFor(()=>grid.Rows.Count==2);
+                view.SortBy(5);
+                Render(view,"remote-docker");
+                peer.Seen=Format.Now-13;
+                WaitFor(()=>grid.Rows.Count==0);
+                if(local)throw new Exception("Remote view called local Docker");
+                Console.WriteLine("PASS remote Docker display and offline clearing without local Docker");
+            }
+        }
         internal static Snapshot Fixture() {
             var sample=new Snapshot{
                 cpu=new Device{id="cpu",name="AMD Ryzen 7 9800X3D 8-Core Processor",load=11,temp=43},
@@ -73,6 +136,7 @@ namespace PulseLite {
                     main.Body.History.Add(sample);
                     Render(main,"dashboard"+scale);
                     if(scale==100) {
+                        DockerView();
                         opts.Center=true;Render(main,"center");
                         opts.Center=false;opts.Closed=15;main.ClientSize=new Size(708,372);Render(main,"closed");
                         opts.Closed=0;Render(main,"scroll");

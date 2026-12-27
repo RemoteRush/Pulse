@@ -46,6 +46,65 @@ class Group(unittest.TestCase):
         self.addCleanup(node.close)
         return node
 
+    def test_local_docker_consent_and_expiry(self):
+        from linux_docker import Container
+        node = self.nodes[0]
+        node.connect('Mint','127.0.0.1')
+        rows = [Container(f'{i:012x}'+'a'*52, 'cache', 'running', 'Up', 'redis:7') for i in range(85)]
+        node.publish_docker(rows)
+        self.assertNotIn('docker',node._packet())
+        node.share_docker(True)
+        node.publish_docker(rows)
+        report = node._packet()['docker']
+        self.assertEqual((report['Total'],len(report['Rows'])),(85,80))
+        self.assertEqual(report['Rows'][0]['Id'],'0'*12)
+        self.assertNotIn('redis:7',str(node.state))
+        with patch('mesh.time.monotonic',return_value=time.monotonic()+21):
+            self.assertNotIn('docker',node._packet())
+        node.publish(metrics(),1,True)
+        self.assertNotIn('docker',node._packet())
+        node.disable()
+        self.assertFalse(node.docker_enabled)
+        self.assertIsNone(node.docker)
+        node.close()
+        restored = self.node(0)
+        self.assertTrue(restored.state['share_docker'])
+        restored.leave()
+        restored.connect('Mint','127.0.0.1')
+        self.assertFalse(restored.docker_enabled)
+
+    def test_docker_alerts(self):
+        from linux_docker import Container
+        node = self.nodes[0]
+        node.connect('Mint','127.0.0.1')
+        node.share_docker(True)
+        def send(state,status='Up',uid='a'):
+            node.publish_docker([Container(uid*64,'cache',state,status,'redis:7')])
+        send('exited')
+        send('running')
+        send('paused')
+        send('running')
+        self.assertFalse(node.docker_alerts())
+        send('running','Up (unhealthy)')
+        send('running','Up (unhealthy)')
+        send('exited')
+        send('dead')
+        self.assertEqual(len(node.docker_alerts()),2)
+        self.assertIn('Mint   ·   Stopped   ·   cache',node.docker_alerts()[0])
+        self.assertIn('Unhealthy',node.docker_alerts()[1])
+        node.docker_alerts(dismiss=True)
+        send('running')
+        send('exited',uid='b')
+        send('running')
+        node.publish_docker(None)
+        send('exited')
+        self.assertFalse(node.docker_alerts())
+        send('running')
+        send('exited')
+        self.assertEqual(len(node.docker_alerts()),1)
+        node.disable()
+        self.assertFalse(node.docker_alerts())
+
     def test_mesh(self):
         a,b,c,d=self.nodes
         self.assertFalse(any(n.active for n in self.nodes))
