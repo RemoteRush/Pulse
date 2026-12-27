@@ -18,6 +18,7 @@ namespace PulseLite {
             bool offline=true;
             using(var view=new DockerWindow(false,(command,cancel)=>{
                 if(offline)throw new IOException();
+                if(command.Contains("--size"))return "1|820MB (virtual 1.2GB)\n2|1.2GB (virtual 2GB)\n3|0B (virtual 200MB)";
                 return command.StartsWith("ps ")?
                     "1|web|running|Up 8 hours (healthy)|nginx:stable\n2|cache|running|Up 1 min (unhealthy)|redis:7\n3|jobs|exited|Exited (0) 1 hour ago|worker:2":
                     "1|1.45%|30MiB / 8GiB|2MB / 7MB|0B / 1MB\n2|12.3%|146MiB / 8GiB|4MB / 1MB|1MB / 3MB";
@@ -32,6 +33,12 @@ namespace PulseLite {
                 offline=false;
                 view.SetPaused(false);
                 WaitFor(()=>view.Controls.OfType<Label>().Any(l=>l.Text.Contains("3 total")));
+                view.SortBy(2);
+                if((string)grid.Rows[0].Cells[0].Value!="cache")throw new Exception("CPU descending");
+                view.SortBy(2);
+                if((string)grid.Rows[0].Cells[0].Value!="web")throw new Exception("CPU ascending");
+                view.SortBy(4);
+                if((string)grid.Rows[0].Cells[4].Value!="1.2GB")throw new Exception("Writable space");
                 Render(view,"docker");
                 view.SetPaused(true);
                 search.Text="NGINX";
@@ -53,6 +60,7 @@ namespace PulseLite {
                 view.Show();
                 var grid=view.Controls.OfType<DataGridView>().Single();
                 WaitFor(()=>grid.Rows.Count==2);
+                view.SortBy(5);
                 Render(view,"remote-docker");
                 peer.Seen=Format.Now-13;
                 WaitFor(()=>grid.Rows.Count==0);

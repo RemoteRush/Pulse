@@ -39,7 +39,12 @@ On **Linux Mint**, run Pulse on the machine hosting your containers. Check that 
 
 For local monitoring on **Windows**, start Docker Desktop. Pulse uses its CLI in the default Program Files location and the local Windows Docker engine pipe. Viewing a Mint machine from Windows works without Docker Desktop on Windows.
 
-Choose **Docker** on the local dashboard or **Docker containers** in the tray menu. Filter by container name or image. Pulse lists stopped containers too. A dash means the reading is unavailable. Network and disk values are cumulative totals for received/sent and read/written bytes.
+Choose **Docker** on the local dashboard or **Docker containers** in the tray menu. Filter by container name or image. Pulse lists stopped containers too. A dash means the reading is unavailable. Click a column heading to sort, then click again to reverse. Resource columns start highest first. Missing readings stay last, and the order survives filtering and refreshes.
+
+- **CPU** sorts by percentage, including values above 100% on multicore hosts.
+- **RAM used** sorts by usage, ignoring the limit.
+- **Disk space** shows the container’s writable layer, excluding image layers, volumes and bind mounts. Pulse checks this about once a minute with `docker ps --size`. Update the sharing host to see this column in Command Center.
+- **Disk I/O** sorts by cumulative bytes read plus written. **Network** uses the same rule for received and sent bytes.
 
 The local window refreshes five seconds after each check. Use **Refresh** to check immediately. Pulse retries if the engine is offline. Closing the window stops checks unless you enabled group sharing for Docker.
 

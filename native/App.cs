@@ -366,6 +366,7 @@ namespace PulseLite {
                 try {
                     bool partial;
                     var rows=DockerMonitor.Read(cmd=>DockerMonitor.Query(cmd,check.Token),out partial);
+                    DockerMonitor.AddSizes(rows,cmd=>DockerMonitor.Query(cmd,check.Token));
                     report=DockerReport.FromLocal(rows,partial);
                 } catch(Exception) {report=DockerReport.FromLocal(null,false);}
                 Post(()=>{

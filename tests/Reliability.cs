@@ -219,6 +219,15 @@ namespace PulseLite {
             Check(partial && rows.All(row=>row.Cpu=="—"),"ignore replaced containers");
             rows=DockerMonitor.Read(cmd=>{if(cmd.StartsWith("ps "))return listing;throw new IOException();},out partial);
             Check(partial && rows.Length==3,"Docker list survives stats failure");
+            DockerMonitor.AddSizes(rows,cmd=>rows[0].Id+"|999MB (virtual 8GB)\n"+rows[1].Id+"|1.1GB (virtual 2GB)");
+            Check(rows[0].Space=="999MB" && rows[2].Space=="—","Docker writable layer by ID");
+            rows[0].Cpu="9%";rows[1].Cpu="105%";
+            rows[0].Memory="999MiB / 64GiB";rows[1].Memory="1GiB / 2GiB";
+            rows[0].Disk="800MB / 1B";rows[1].Disk="1MB / 1GB";
+            foreach(int column in new[]{2,3,4,5}) {
+                Check(DockerSort.Order(rows,column,true).SequenceEqual(new[]{rows[1],rows[0],rows[2]}) &&
+                    DockerSort.Order(rows,column,false).SequenceEqual(rows),"Docker numeric sort, missing last "+column);
+            }
             Refuse(()=>DockerMonitor.Read(cmd=>"invalid",out partial),"invalid Docker output");
             var report=new DockerReport{Rows=rows,Available=true,Total=rows.Length};
             Check(DockerReport.Valid(report),"valid remote container report");

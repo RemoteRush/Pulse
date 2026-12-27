@@ -33,7 +33,7 @@ namespace PulseLite {
                     if(cmd=="docker") {
                         Console.WriteLine(String.Join(" ",mesh.Overview().Where(v=>v.Docker!=null).Select(v=>
                             v.Peer.name+"="+(v.Docker.Available?String.Join(",",v.Docker.Rows.Select(r=>
-                                r.Name+"/"+r.Status+"/"+r.Cpu+"/"+r.Memory+"/"+r.Network+"/"+r.Disk+"/"+r.Image)):"unavailable"))));
+                                r.Name+"/"+r.Status+"/"+r.Cpu+"/"+r.Memory+"/"+r.Network+"/"+r.Disk+"/"+r.Space+"/"+r.Image)):"unavailable"))));
                         continue;
                     }
                     if(cmd=="state") {

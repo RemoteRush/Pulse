@@ -1,5 +1,6 @@
 """Read-only local Docker monitoring for Pulse on Linux."""
 import os
+import re
 from pathlib import Path
 import queue
 import shutil
@@ -14,6 +15,7 @@ from dashboard import BG, PANEL, LINE, INK, SUB, MINT, GOLD
 from optimizer_view import Button, style_scrollbars
 
 LIST = ('ps', '--all', '--no-trunc', '--format', '{{.ID}}|{{.Names}}|{{.State}}|{{.Status}}|{{.Image}}')
+SIZES = ('ps', '--all', '--size', '--no-trunc', '--format', '{{.ID}}|{{.Size}}')
 STATS = ('stats', '--no-stream', '--no-trunc', '--format',
          '{{.ID}}|{{.CPUPerc}}|{{.MemUsage}}|{{.NetIO}}|{{.BlockIO}}')
 
@@ -26,6 +28,68 @@ class Container:
     status: str
     image: str
     usage: tuple = ('—', '—', '—', '—')
+    space: str = '—'
+
+
+def byte_count(text):
+    match = re.fullmatch(r'([0-9]+(?:\.[0-9]+)?)\s*([kmgtpe]?)(i?)b', text.strip(), re.I)
+    if match:
+        number, prefix, binary = match.groups()
+        power = 'kmgtpe'.index(prefix.lower()) + 1 if prefix else 0
+        return float(number) * (1024 if binary else 1000) ** power
+
+
+def metric(row, column):
+    cpu, ram, network, disk = row.usage
+    if column == 'CPU':
+        if re.fullmatch(r'[0-9]+(?:\.[0-9]+)?%', cpu):
+            return float(cpu[:-1])
+    elif column == 'RAM used':
+        return byte_count(ram.partition('/')[0])
+    elif column == 'Disk space':
+        return byte_count(row.space)
+    else:
+        pair = (disk if column == 'Disk I/O' else network).split('/')
+        values = [byte_count(part) for part in pair]
+        if len(values) == 2 and None not in values:
+            return sum(values)
+
+
+def ordered(rows, column, descending):
+    rows = sorted(rows, key=lambda row: row.name.casefold())
+    if column in ('Container', 'Status', 'Image'):
+        attr = 'name' if column == 'Container' else column.lower()
+        return sorted(rows, key=lambda row: getattr(row, attr).casefold(), reverse=descending)
+
+    def key(row):
+        value = metric(row, column)
+        return (value is None, -value if descending and value is not None else value)
+    return sorted(rows, key=key)
+
+
+class DiskSizes:
+    """Docker walks writable layers to measure size. Avoid doing that every poll."""
+    def __init__(self):
+        self.next_check = 0
+        self.sizes = {}
+
+    def apply(self, rows, query):
+        if rows and time.monotonic() >= self.next_check:
+            try:
+                lines = query(SIZES).splitlines()
+            except InterruptedError:
+                raise
+            except OSError:
+                lines = []
+            self.sizes = {}
+            for line in lines:
+                ident, _, text = line.partition('|')
+                size = text.partition(' (')[0].strip()
+                if byte_count(size) is not None:
+                    self.sizes[ident] = size
+            self.next_check = time.monotonic() + 60
+        for row in rows:
+            row.space = self.sizes.get(row.id, '—')
 
 
 def snapshot(query):
@@ -86,14 +150,17 @@ def query_cli(exe, host, args, cancel):
         return output
 
 
-def collect(cancel, results):
+def collect(cancel, results, sizes):
     # Only plain Python values cross the thread boundary. Tk stays on the main thread.
     try:
         exe = shutil.which('docker', path='/usr/bin:/usr/local/bin:/snap/bin:/bin')
         if not exe:
             raise FileNotFoundError
         host = local_host()
-        rows, partial = snapshot(lambda args: query_cli(exe, host, args, cancel))
+        def query(args):
+            return query_cli(exe, host, args, cancel)
+        rows, partial = snapshot(query)
+        sizes.apply(rows, query)
         note = 'Some metrics unavailable. Retrying in 5 s.' if partial else 'Local engine   ·   Refreshes every 5 s'
         result = rows, time.strftime('Updated %H:%M:%S') + '   ·   ' + note, partial
     except FileNotFoundError:
@@ -110,6 +177,7 @@ class DockerFeed:
         self.results = queue.SimpleQueue()
         self.next_check = 0
         self.sharing = False
+        self.sizes = DiskSizes()
 
     def stop(self):
         if self.cancel:
@@ -140,7 +208,7 @@ class DockerFeed:
             self.cancel = threading.Event()
             if view:
                 view.busy(True)
-            threading.Thread(target=collect, args=(self.cancel, self.results), daemon=True).start()
+            threading.Thread(target=collect, args=(self.cancel, self.results, self.sizes), daemon=True).start()
         self.sharing = sharing
 
 
@@ -155,7 +223,7 @@ class DockerWindow(tk.Toplevel):
         self.transient(app.root)
         self.bind('<Escape>', lambda event: self.destroy())
         scale = app.scale
-        width = min(round(1160*scale), self.winfo_screenwidth()-40)
+        width = min(round(1280*scale), self.winfo_screenwidth()-40)
         height = min(round(500*scale), self.winfo_screenheight()-100)
         self.geometry(f'{width}x{height}')
         self.minsize(650, 300)
@@ -169,6 +237,8 @@ class DockerWindow(tk.Toplevel):
         tk.Label(header, text='Filter name or image', bg=BG, fg=SUB).pack(side='right', padx=8)
         self.summary = tk.Label(self, text='Local engine', bg=BG, fg=MINT, anchor='w')
         self.summary.pack(fill='x', padx=18, pady=(0, 10))
+        tk.Label(self, text='Click a heading to sort   ·   RAM used / limit   ·   Disk space excludes volumes and images   ·   Disk I/O read / write',
+                 bg=BG, fg=SUB, anchor='w').pack(fill='x', padx=18, pady=(0, 10))
         footer = tk.Frame(self, bg=BG, padx=18, pady=12)
         footer.pack(side='bottom', fill='x')
         Button(footer, 'Done', self.destroy, scale, width=84).pack(side='right')
@@ -186,11 +256,15 @@ class DockerWindow(tk.Toplevel):
                         foreground=INK, borderwidth=0, rowheight=round(34*scale))
         style.map('Docker.Treeview', background=[('selected', '#203a43')])
         style.configure('Docker.Treeview.Heading', background=LINE, foreground=SUB, padding=6)
-        columns = ('Container', 'Status', 'CPU', 'Memory', 'Network ↓ / ↑', 'Disk R / W', 'Image')
+        self.column, self.descending = 'Container', False
+        columns = ('Container', 'Status', 'CPU', 'RAM used', 'Disk space', 'Disk I/O', 'Network ↓ / ↑', 'Image')
         self.table = ttk.Treeview(body, columns=columns, show='headings', style='Docker.Treeview')
-        for title, size in zip(columns, (144, 186, 76, 185, 154, 154, 166)):
-            self.table.heading(title, text=title, anchor='w')
-            self.table.column(title, width=round(size*scale), minwidth=round(size*scale), anchor='w')
+        for title, size in zip(columns, (162, 198, 88, 170, 125, 154, 154, 152)):
+            align = 'w' if title in ('Container', 'Status', 'Image') else 'e'
+            self.table.heading(title, text=title, anchor=align, command=lambda col=title: self.sort_by(col))
+            self.table.column(title, width=round(size*scale), minwidth=round(size*scale), anchor=align)
+        self.mark_heading()
+        self.table.tag_configure('stripe', background='#192330')
         self.table.tag_configure('unhealthy', foreground='#ff938d')
         self.table.tag_configure('inactive', foreground=GOLD)
         vertical = ttk.Scrollbar(body, style='Pulse.Vertical.TScrollbar', command=self.table.yview)
@@ -206,21 +280,36 @@ class DockerWindow(tk.Toplevel):
         if app.paused:
             self.set_paused(True)
 
+    def mark_heading(self):
+        for title in self.table['columns']:
+            arrow = (' ▼' if self.descending else ' ▲') if title == self.column else ''
+            self.table.heading(title, text=title + arrow)
+
+    def sort_by(self, column):
+        self.descending = not self.descending if column == self.column else column not in ('Container', 'Status', 'Image')
+        self.column = column
+        self.mark_heading()
+        self.render()
+        self.table.yview_moveto(0)
+
     def render(self, *_):
         term = self.search.get().strip().casefold()
         visible = [row for row in self.rows or () if term in row.name.casefold() or term in row.image.casefold()]
+        visible = ordered(visible, self.column, self.descending)
         ids = {row.id for row in visible}
         for old in self.table.get_children():
             if old not in ids:
                 self.table.delete(old)
         for index, row in enumerate(visible):
             tag = 'unhealthy' if '(unhealthy)' in row.status else 'active' if row.state == 'running' else 'inactive'
-            values = (row.name, row.status, *row.usage, row.image)
+            cpu, ram, network, disk = row.usage
+            values = (row.name, row.status, cpu, ram, row.space, disk, network, row.image)
+            tags = (tag, 'stripe') if index % 2 else (tag,)
             if self.table.exists(row.id):
-                self.table.item(row.id, values=values, tags=(tag,))
+                self.table.item(row.id, values=values, tags=tags)
                 self.table.move(row.id, '', index)
             else:
-                self.table.insert('', index, iid=row.id, values=values, tags=(tag,))
+                self.table.insert('', index, iid=row.id, values=values, tags=tags)
         if self.rows is None:
             label = 'Docker unavailable'
         elif not self.rows:
@@ -228,6 +317,9 @@ class DockerWindow(tk.Toplevel):
         else:
             running = sum(row.state == 'running' for row in self.rows)
             label = f'{running} running   ·   {len(self.rows)} total'
+            unhealthy = sum('(unhealthy)' in row.status for row in self.rows)
+            if unhealthy:
+                label += f'   ·   {unhealthy} unhealthy'
             if term:
                 label += f'   ·   {len(visible)} shown'
         self.summary.configure(text=label)

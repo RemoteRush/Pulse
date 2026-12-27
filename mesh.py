@@ -495,7 +495,8 @@ class Mesh:
                     cpu, memory, network, disk = row.usage
                     report['Rows'].append(dict(Id=clean(row.id,12), Name=clean(row.name,96),
                         State=clean(row.state,20), Status=clean(row.status,96), Image=clean(row.image,128),
-                        Cpu=clean(cpu,20), Memory=clean(memory,48), Network=clean(network,48), Disk=clean(disk,48)))
+                        Cpu=clean(cpu,20), Memory=clean(memory,48), Network=clean(network,48), Disk=clean(disk,48),
+                        Space=clean(row.space,20)))
                 except ValueError:
                     report['Partial'] = True
             self.docker = time.monotonic(), report

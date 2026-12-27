@@ -49,8 +49,8 @@ def trial(exe):
             assert ask('docker')==''
             c.share_docker(True)
             c.publish_docker([Container('a'*64,'cache','running','Up (healthy)','redis:7',
-                                        ('11%','32MiB','4MB','2MB'))])
-            wait_for(lambda:ask('docker')=='Cove=cache/Up (healthy)/11%/32MiB/4MB/2MB/redis:7')
+                                        ('11%','32MiB','4MB','2MB'),space='930MB')])
+            wait_for(lambda:ask('docker')=='Cove=cache/Up (healthy)/11%/32MiB/4MB/2MB/930MB/redis:7')
             assert 'cache' not in str(a.overview()) and b'redis:7' not in saved.read_bytes()
             assert ask('alerts')==''
             c.publish_docker([Container('a'*64,'cache','running','Up (unhealthy)','redis:7')])

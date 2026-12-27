@@ -245,6 +245,23 @@ class DockerTests(unittest.TestCase):
                 scene.render(metrics(), remote=peer)
                 self.assertNotIn('docker', dict(scene.targets))
 
+    def test_usage_sort(self):
+        rows, _ = linux_docker.snapshot(Mock(side_effect=[self.listing,
+            'a|9%|999MiB / 64GiB|1B / 0B|1MB / 2GB\nb|101%|1GiB / 2GiB|0B / 9B|900MB / 1MB']))
+        sizes = linux_docker.DiskSizes()
+        query = Mock(return_value='a|990MB (virtual 8GB)\nb|1.1GB (virtual 2GB)\nc|unknown')
+        sizes.apply(rows, query)
+        sizes.apply(rows, query)
+        query.assert_called_once_with(linux_docker.SIZES)
+        for column in ('CPU', 'RAM used', 'Disk space', 'Disk I/O'):
+            first = 'abc' if column == 'Disk I/O' else 'bac'
+            for descending in (True, False):
+                actual = linux_docker.ordered(rows, column, descending)
+                self.assertEqual(''.join(r.id for r in actual), first if descending else first[1::-1]+'c')
+        sizes.next_check = 0
+        sizes.apply(rows, Mock(side_effect=TimeoutError()))
+        self.assertTrue(all(r.space == '—' for r in rows))
+
     def test_join_by_id(self):
         stats = ('a|112%|2GiB / 8GiB|1MB / 2MB|3MB / 4MB\n'
                  'replacement|5%|1GiB|0B|0B\n')
@@ -306,7 +323,7 @@ class SettingsAndOverlay(unittest.TestCase):
         self.app = self.root = None
 
     def test_docker_window(self):
-        def sample(cancel, results):
+        def sample(cancel, results, sizes):
             rows, _ = linux_docker.snapshot(Mock(side_effect=[DockerTests.listing, '']))
             results.put((rows, 'Sample', True))
 
@@ -320,8 +337,15 @@ class SettingsAndOverlay(unittest.TestCase):
                 self.root.update()
                 time.sleep(.01)
             self.assertEqual(view.table.get_children(), ('a', 'b', 'c'))
+            view.rows[0].space = '800MB'
+            view.rows[1].space = '1GB'
+            view.sort_by('Disk space')
+            self.assertEqual(view.table.get_children(), ('b', 'a', 'c'))
             view.search.set('NGINX')
             self.assertEqual(view.table.get_children(), ('b',))
+            view.search.set('')
+            view.display(view.rows, 'Updated')
+            self.assertEqual(view.table.get_children(), ('b', 'a', 'c'))
             self.app.action('pause')
             self.assertTrue(view.paused)
             self.assertEqual(self.app.docker_feed.next_check, 0)
